@@ -1,0 +1,321 @@
+//! In-memory TAXII CollectionStore (v0). Objects stored as JSON text to avoid nested Drop bugs.
+
+mod std;
+
+import error::CstiError;
+import error::err_not_found;
+import id::new_id;
+import object::StixObject;
+import object::parse_object;
+import object::serialize_object;
+import std::result::Result;
+import std::str::clone;
+import std::vec::Vec;
+import std::vec::with_capacity;
+import taxii_auth::AuthConfig;
+import taxii_auth::auth_none;
+import taxii_types::Collection;
+import taxii_types::ManifestRecord;
+import taxii_types::Status;
+import types::MEDIA_STIX;
+
+pub struct CollectionData {
+    pub meta: Collection,
+}
+
+pub struct FlatEntry {
+    pub collection_id: string,
+    pub object_id: string,
+    pub date_added: string,
+    pub version: string,
+    pub raw_json: string,
+}
+
+pub struct CollectionStore {
+    pub title: string,
+    pub description: string,
+    pub api_root_path: string,
+    pub collections: Vec<CollectionData>,
+    pub flat: Vec<FlatEntry>,
+    pub statuses: Vec<Status>,
+    pub auth: AuthConfig,
+    pub require_auth: bool,
+}
+
+pub fn store_new(api_root_path: &str) -> CollectionStore {
+    return CollectionStore {
+        title: "CSTI TAXII",
+        description: "In-memory TAXII 2.1 store",
+        api_root_path: clone(api_root_path),
+        collections: with_capacity<CollectionData>(2usize),
+        flat: with_capacity<FlatEntry>(16usize),
+        statuses: with_capacity<Status>(2usize),
+        auth: auth_none(),
+        require_auth: false,
+    };
+}
+
+pub fn store_set_auth(store: &mut CollectionStore, auth: AuthConfig, require: bool) {
+    store.auth = auth;
+    store.require_auth = require;
+}
+
+fn clone_string_vec(v: &Vec<string>) -> Vec<string> {
+    let mut out = with_capacity<string>(v.size());
+    let n = v.size();
+    let mut i: usize = 0;
+    while i < n {
+        out.push(clone(v.get(i).as_str()));
+        i = i + 1;
+    }
+    return out;
+}
+
+pub fn store_add_collection(
+    store: &mut CollectionStore,
+    id: &str,
+    title: &str,
+    can_read: bool,
+    can_write: bool
+) {
+    let mut media = with_capacity<string>(1usize);
+    media.push(clone(MEDIA_STIX));
+    let meta = Collection {
+        id: clone(id),
+        title: clone(title),
+        description: "",
+        can_read: can_read,
+        can_write: can_write,
+        media_types: media,
+    };
+    store.collections.push(CollectionData { meta: meta });
+}
+
+fn find_collection_idx(store: &CollectionStore, id: &str) -> i32 {
+    let n = store.collections.size();
+    let mut i: usize = 0;
+    while i < n {
+        if store.collections.get(i).meta.id.as_str() == id {
+            return i as i32;
+        }
+        i = i + 1;
+    }
+    return -1;
+}
+
+pub fn store_list_collections(store: &CollectionStore) -> Vec<Collection> {
+    let mut out = with_capacity<Collection>(store.collections.size());
+    let n = store.collections.size();
+    let mut i: usize = 0;
+    while i < n {
+        let c = store.collections.get(i);
+        out.push(Collection {
+            id: clone(c.meta.id.as_str()),
+            title: clone(c.meta.title.as_str()),
+            description: clone(c.meta.description.as_str()),
+            can_read: c.meta.can_read,
+            can_write: c.meta.can_write,
+            media_types: clone_string_vec(&c.meta.media_types),
+        });
+        i = i + 1;
+    }
+    return out;
+}
+
+pub fn store_get_collection(store: &CollectionStore, id: &str) -> Result<Collection, CstiError> {
+    let idx = find_collection_idx(store, id);
+    if idx < 0 {
+        let bad: Result<Collection, CstiError> = Result::Err(err_not_found("collection"));
+        return bad;
+    }
+    let c = store.collections.get(idx as usize);
+    let ok: Result<Collection, CstiError> = Result::Ok(Collection {
+        id: clone(c.meta.id.as_str()),
+        title: clone(c.meta.title.as_str()),
+        description: clone(c.meta.description.as_str()),
+        can_read: c.meta.can_read,
+        can_write: c.meta.can_write,
+        media_types: clone_string_vec(&c.meta.media_types),
+    });
+    return ok;
+}
+
+pub fn store_add_objects(
+    store: &mut CollectionStore,
+    collection_id: &str,
+    objects: &Vec<StixObject>
+) -> Result<Status, CstiError> {
+    let idx = find_collection_idx(store, collection_id);
+    if idx < 0 {
+        let bad: Result<Status, CstiError> = Result::Err(err_not_found("collection"));
+        return bad;
+    }
+    let mut success: i32 = 0;
+    let n = objects.size();
+    let mut i: usize = 0;
+    while i < n {
+        let obj = objects.get(i);
+        let oid = clone(obj.id.as_str());
+        let ver = clone(obj.modified.as_str());
+        let raw = serialize_object(obj);
+        store.flat.push(FlatEntry {
+            collection_id: clone(collection_id),
+            object_id: oid,
+            date_added: clone("2024-01-01T00:00:00.000Z"),
+            version: ver,
+            raw_json: raw,
+        });
+        success = success + 1;
+        i = i + 1;
+    }
+    let st = Status {
+        id: new_id("status"),
+        status: "complete",
+        request_timestamp: "2024-01-01T00:00:00.000Z",
+        total_count: success,
+        success_count: success,
+        failure_count: 0,
+        pending_count: 0,
+    };
+    store.statuses.push(Status {
+        id: clone(st.id.as_str()),
+        status: clone(st.status.as_str()),
+        request_timestamp: clone(st.request_timestamp.as_str()),
+        total_count: st.total_count,
+        success_count: st.success_count,
+        failure_count: st.failure_count,
+        pending_count: st.pending_count,
+    });
+    let ok: Result<Status, CstiError> = Result::Ok(st);
+    return ok;
+}
+
+pub fn store_count_objects(store: &CollectionStore, collection_id: &str) -> i32 {
+    let mut count: i32 = 0;
+    let n = store.flat.size();
+    let mut i: usize = 0;
+    while i < n {
+        let cid = clone(store.flat.get(i).collection_id.as_str());
+        if cid.as_str() == collection_id {
+            count = count + 1;
+        }
+        i = i + 1;
+    }
+    return count;
+}
+
+/// Return raw STIX object JSON texts for a collection (caller parses).
+pub fn store_get_object_raws(store: &CollectionStore, collection_id: &str) -> Result<Vec<string>, CstiError> {
+    let idx = find_collection_idx(store, collection_id);
+    if idx < 0 {
+        let bad: Result<Vec<string>, CstiError> = Result::Err(err_not_found("collection"));
+        return bad;
+    }
+    let mut raws = with_capacity<string>(4usize);
+    let n = store.flat.size();
+    let mut i: usize = 0;
+    while i < n {
+        let cid = clone(store.flat.get(i).collection_id.as_str());
+        let raw = clone(store.flat.get(i).raw_json.as_str());
+        if cid.as_str() == collection_id {
+            raws.push(raw);
+        }
+        i = i + 1;
+    }
+    let ok: Result<Vec<string>, CstiError> = Result::Ok(raws);
+    return ok;
+}
+
+pub fn store_get_objects(store: &CollectionStore, collection_id: &str) -> Result<Vec<StixObject>, CstiError> {
+    let raws = store_get_object_raws(store, collection_id)?;
+    let mut out = with_capacity<StixObject>(raws.size());
+    let m = raws.size();
+    let mut j: usize = 0;
+    while j < m {
+        let raw = clone(raws.get(j).as_str());
+        match parse_object(raw.as_str()) {
+            Err(e) => {
+                let bad: Result<Vec<StixObject>, CstiError> = Result::Err(e);
+                return bad;
+            }
+            Ok(obj) => {
+                out.push(obj);
+            }
+        };
+        j = j + 1;
+    }
+    let ok: Result<Vec<StixObject>, CstiError> = Result::Ok(out);
+    return ok;
+}
+
+pub fn store_get_object(
+    store: &CollectionStore,
+    collection_id: &str,
+    object_id: &str
+) -> Result<StixObject, CstiError> {
+    let _ = collection_id;
+    let n = store.flat.size();
+    let mut i: usize = 0;
+    while i < n {
+        let oid = clone(store.flat.get(i).object_id.as_str());
+        if oid.as_str() == object_id {
+            let raw = clone(store.flat.get(i).raw_json.as_str());
+            return parse_object(raw.as_str());
+        }
+        i = i + 1;
+    }
+    let bad: Result<StixObject, CstiError> = Result::Err(err_not_found("object"));
+    return bad;
+}
+
+pub fn store_manifest(store: &CollectionStore, collection_id: &str) -> Result<Vec<ManifestRecord>, CstiError> {
+    let idx = find_collection_idx(store, collection_id);
+    if idx < 0 {
+        let bad: Result<Vec<ManifestRecord>, CstiError> = Result::Err(err_not_found("collection"));
+        return bad;
+    }
+    let mut out = with_capacity<ManifestRecord>(4usize);
+    let n = store.flat.size();
+    let mut i: usize = 0;
+    while i < n {
+        let cid = clone(store.flat.get(i).collection_id.as_str());
+        if cid.as_str() == collection_id {
+            let oid = clone(store.flat.get(i).object_id.as_str());
+            let da = clone(store.flat.get(i).date_added.as_str());
+            let ver = clone(store.flat.get(i).version.as_str());
+            out.push(ManifestRecord {
+                id: oid,
+                date_added: da,
+                version: ver,
+                media_type: clone(MEDIA_STIX),
+            });
+        }
+        i = i + 1;
+    }
+    let ok: Result<Vec<ManifestRecord>, CstiError> = Result::Ok(out);
+    return ok;
+}
+
+pub fn store_get_status(store: &CollectionStore, status_id: &str) -> Result<Status, CstiError> {
+    let n = store.statuses.size();
+    let mut i: usize = 0;
+    while i < n {
+        let sid = clone(store.statuses.get(i).id.as_str());
+        if sid.as_str() == status_id {
+            let s = store.statuses.get(i);
+            let ok: Result<Status, CstiError> = Result::Ok(Status {
+                id: clone(s.id.as_str()),
+                status: clone(s.status.as_str()),
+                request_timestamp: clone(s.request_timestamp.as_str()),
+                total_count: s.total_count,
+                success_count: s.success_count,
+                failure_count: s.failure_count,
+                pending_count: s.pending_count,
+            });
+            return ok;
+        }
+        i = i + 1;
+    }
+    let bad: Result<Status, CstiError> = Result::Err(err_not_found("status"));
+    return bad;
+}

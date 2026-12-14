@@ -1,0 +1,126 @@
+//! STIX object envelope — typed identity fields + raw JSON for round-trip fidelity.
+
+mod std;
+
+import error::CstiError;
+import error::err_parse;
+import id::id_valid;
+import std::json::JsonValue;
+import std::json::parse as json_parse;
+import std::json::stringify as json_stringify;
+import std::result::Result;
+import std::str::clone;
+import types::SPEC_VERSION_21;
+
+/// Parsed STIX domain/relationship/meta object. `raw_json` is the authoritative wire form.
+pub struct StixObject {
+    pub object_type: string,
+    pub id: string,
+    pub spec_version: string,
+    pub created: string,
+    pub modified: string,
+    pub raw_json: string,
+}
+
+pub fn stix_object_from_parts(
+    object_type: &str,
+    id: &str,
+    created: &str,
+    modified: &str,
+    raw_json: &str
+) -> StixObject {
+    return StixObject {
+        object_type: clone(object_type),
+        id: clone(id),
+        spec_version: clone(SPEC_VERSION_21),
+        created: clone(created),
+        modified: clone(modified),
+        raw_json: clone(raw_json),
+    };
+}
+
+/// Parse a STIX object JSON document into an envelope.
+pub fn parse_object(text: &str) -> Result<StixObject, CstiError> {
+    match json_parse(text) {
+        Err(_) => {
+            let bad: Result<StixObject, CstiError> = Result::Err(err_parse("invalid JSON"));
+            return bad;
+        }
+        Ok(v) => {
+            return parse_object_value(&v);
+        }
+    };
+}
+
+pub fn parse_object_value(v: &JsonValue) -> Result<StixObject, CstiError> {
+    if !v.is_object() {
+        let bad: Result<StixObject, CstiError> = Result::Err(err_parse("STIX object must be JSON object"));
+        return bad;
+    }
+    if !v.has("type") || !v.has("id") {
+        let bad: Result<StixObject, CstiError> =
+            Result::Err(err_parse("STIX object missing type or id"));
+        return bad;
+    }
+    let object_type = v.get_string("type");
+    let id = v.get_string("id");
+    if len(object_type.as_str()) == 0 || !id_valid(id.as_str()) {
+        let bad: Result<StixObject, CstiError> = Result::Err(err_parse("STIX object bad type/id"));
+        return bad;
+    }
+    let mut spec = v.get_string("spec_version");
+    if len(spec.as_str()) == 0 {
+        // Bundles omit it; objects should have 2.1 — require for SDOs/SROs/SMOs.
+        if object_type.as_str() != "bundle" {
+            let bad: Result<StixObject, CstiError> =
+                Result::Err(err_parse("STIX object missing spec_version"));
+            return bad;
+        }
+        spec = clone(SPEC_VERSION_21);
+    } else if spec.as_str() != SPEC_VERSION_21 {
+        let bad: Result<StixObject, CstiError> =
+            Result::Err(err_parse("unsupported STIX spec_version (want 2.1)"));
+        return bad;
+    }
+    let created = v.get_string("created");
+    let modified = v.get_string("modified");
+    let raw = json_stringify(v);
+    let ok: Result<StixObject, CstiError> = Result::Ok(StixObject {
+        object_type: object_type,
+        id: id,
+        spec_version: spec,
+        created: created,
+        modified: modified,
+        raw_json: raw,
+    });
+    return ok;
+}
+
+/// Serialize envelope (returns stored raw JSON).
+pub fn serialize_object(obj: &StixObject) -> string {
+    return clone(obj.raw_json.as_str());
+}
+
+/// Read a string property from the object's raw JSON (empty if missing).
+pub fn object_get_string(obj: &StixObject, key: &str) -> string {
+    match json_parse(obj.raw_json.as_str()) {
+        Err(_) => {
+            return clone("");
+        }
+        Ok(v) => {
+            return v.get_string(key);
+        }
+    };
+}
+
+/// True when raw JSON has property `key` (used for unknown-property round-trip checks).
+pub fn object_has(obj: &StixObject, key: &str) -> bool {
+    match json_parse(obj.raw_json.as_str()) {
+        Err(_) => {
+            return false;
+        }
+        Ok(v) => {
+            return v.has(key);
+        }
+    };
+}

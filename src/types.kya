@@ -1,0 +1,65 @@
+//! STIX 2.1 type name constants and classifiers.
+
+pub const SPEC_VERSION_21: &str = "2.1";
+
+pub const MEDIA_STIX: &str = "application/stix+json;version=2.1";
+pub const MEDIA_TAXII: &str = "application/taxii+json;version=2.1";
+
+pub const TYPE_ATTACK_PATTERN: &str = "attack-pattern";
+pub const TYPE_CAMPAIGN: &str = "campaign";
+pub const TYPE_COURSE_OF_ACTION: &str = "course-of-action";
+pub const TYPE_GROUPING: &str = "grouping";
+pub const TYPE_IDENTITY: &str = "identity";
+pub const TYPE_INDICATOR: &str = "indicator";
+pub const TYPE_INFRASTRUCTURE: &str = "infrastructure";
+pub const TYPE_INTRUSION_SET: &str = "intrusion-set";
+pub const TYPE_LOCATION: &str = "location";
+pub const TYPE_MALWARE: &str = "malware";
+pub const TYPE_MALWARE_ANALYSIS: &str = "malware-analysis";
+pub const TYPE_NOTE: &str = "note";
+pub const TYPE_OBSERVED_DATA: &str = "observed-data";
+pub const TYPE_OPINION: &str = "opinion";
+pub const TYPE_REPORT: &str = "report";
+pub const TYPE_THREAT_ACTOR: &str = "threat-actor";
+pub const TYPE_TOOL: &str = "tool";
+pub const TYPE_VULNERABILITY: &str = "vulnerability";
+
+pub const TYPE_RELATIONSHIP: &str = "relationship";
+pub const TYPE_SIGHTING: &str = "sighting";
+
+pub const TYPE_MARKING_DEFINITION: &str = "marking-definition";
+pub const TYPE_LANGUAGE_CONTENT: &str = "language-content";
+pub const TYPE_EXTENSION_DEFINITION: &str = "extension-definition";
+
+pub const TYPE_BUNDLE: &str = "bundle";
+
+pub fn is_sdo(t: &str) -> bool {
+    return t == TYPE_ATTACK_PATTERN
+        || t == TYPE_CAMPAIGN
+        || t == TYPE_COURSE_OF_ACTION
+        || t == TYPE_GROUPING
+        || t == TYPE_IDENTITY
+        || t == TYPE_INDICATOR
+        || t == TYPE_INFRASTRUCTURE
+        || t == TYPE_INTRUSION_SET
+        || t == TYPE_LOCATION
+        || t == TYPE_MALWARE
+        || t == TYPE_MALWARE_ANALYSIS
+        || t == TYPE_NOTE
+        || t == TYPE_OBSERVED_DATA
+        || t == TYPE_OPINION
+        || t == TYPE_REPORT
+        || t == TYPE_THREAT_ACTOR
+        || t == TYPE_TOOL
+        || t == TYPE_VULNERABILITY;
+}
+
+pub fn is_sro(t: &str) -> bool {
+    return t == TYPE_RELATIONSHIP || t == TYPE_SIGHTING;
+}
+
+pub fn is_smo(t: &str) -> bool {
+    return t == TYPE_MARKING_DEFINITION
+        || t == TYPE_LANGUAGE_CONTENT
+        || t == TYPE_EXTENSION_DEFINITION;
+}

@@ -1,0 +1,151 @@
+//! Low-level STIX JSON encode helpers.
+
+mod std;
+
+import common::KillChainPhase;
+import error::CstiError;
+import error::err_parse;
+import id::new_id;
+import object::StixObject;
+import object::parse_object;
+import object::stix_object_from_parts;
+import std::json::encode_begin;
+import std::json::encode_finish;
+import std::json::field_json;
+import std::json::field_string;
+import std::result::Result;
+import std::str::clone;
+import std::str::slice;
+import std::vec::Vec;
+import types::SPEC_VERSION_21;
+
+/// Fixed timestamp for deterministic smoke when caller passes empty.
+pub const DEFAULT_TS: &str = "2024-01-01T00:00:00.000Z";
+
+pub fn resolve_ts(ts: &str) -> string {
+    if len(ts) == 0 {
+        return clone(DEFAULT_TS);
+    }
+    return clone(ts);
+}
+
+/// Begin a STIX object encode with required common fields.
+pub fn begin_object(object_type: &str, id: &str, created: &str, modified: &str) {
+    encode_begin();
+    field_string("type", object_type);
+    field_string("spec_version", SPEC_VERSION_21);
+    field_string("id", id);
+    field_string("created", created);
+    field_string("modified", modified);
+}
+
+pub fn finish_object(object_type: &str, id: &str, created: &str, modified: &str) -> StixObject {
+    let raw = encode_finish();
+    return stix_object_from_parts(object_type, id, created, modified, raw.as_str());
+}
+
+fn json_escape_simple(s: &str) -> string {
+    let n = len(s);
+    let mut out = clone("");
+    let mut i = 0usize;
+    while i < n {
+        let b = s[i];
+        if b == 92u8 {
+            out = out + "\\\\";
+        } else if b == 34u8 {
+            out = out + "\\\"";
+        } else {
+            out = out + slice(s, i, i + 1);
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+pub fn encode_string_array(key: &str, values: &Vec<string>) {
+    let mut arr = clone("[");
+    let n = values.size();
+    let mut i: usize = 0;
+    while i < n {
+        if i > 0usize {
+            arr = arr + ",";
+        }
+        let item = values.get(i);
+        arr = arr + "\"" + json_escape_simple(item.as_str()) + "\"";
+        i = i + 1;
+    }
+    arr = arr + "]";
+    field_json(key, arr.as_str());
+}
+
+pub fn encode_kill_chain_phases(phases: &Vec<KillChainPhase>) {
+    let mut arr = clone("[");
+    let n = phases.size();
+    let mut i: usize = 0;
+    while i < n {
+        if i > 0usize {
+            arr = arr + ",";
+        }
+        let p = phases.get(i);
+        arr = arr + "{\"kill_chain_name\":\""
+            + json_escape_simple(p.kill_chain_name.as_str())
+            + "\",\"phase_name\":\""
+            + json_escape_simple(p.phase_name.as_str())
+            + "\"}";
+        i = i + 1;
+    }
+    arr = arr + "]";
+    field_json("kill_chain_phases", arr.as_str());
+}
+
+pub fn parse_stix(text: &str) -> Result<StixObject, CstiError> {
+    return parse_object(text);
+}
+
+pub fn mint_id(object_type: &str) -> string {
+    return new_id(object_type);
+}
+
+/// Insert/overwrite a JSON property on an object's raw JSON for unknown-property round-trip.
+pub fn object_with_extra(obj: &StixObject, key: &str, json_value: &str) -> Result<StixObject, CstiError> {
+    let raw = obj.raw_json.as_str();
+    let n = len(raw);
+    if n < 2 {
+        let bad: Result<StixObject, CstiError> = Result::Err(err_parse("corrupt raw_json"));
+        return bad;
+    }
+    let mut end = n;
+    while end > 0usize {
+        let b = raw[end - 1];
+        if b == 32u8 || b == 10u8 || b == 13u8 || b == 9u8 {
+            end = end - 1;
+        } else {
+            break;
+        }
+    }
+    if end == 0usize || raw[end - 1] != 125u8 {
+        let bad: Result<StixObject, CstiError> = Result::Err(err_parse("corrupt raw_json"));
+        return bad;
+    }
+    let body = slice(raw, 0usize, end - 1);
+    let bs = body.as_str();
+    let mut j = len(bs);
+    while j > 0usize {
+        let c = bs[j - 1];
+        if c == 32u8 || c == 10u8 || c == 13u8 || c == 9u8 {
+            j = j - 1;
+        } else {
+            break;
+        }
+    }
+    let mut needs_comma = true;
+    if j > 0usize && bs[j - 1] == 123u8 {
+        needs_comma = false;
+    }
+    let mut out = body;
+    if needs_comma {
+        out = out + ",";
+    }
+    out = out + "\"" + clone(key) + "\":" + clone(json_value) + "}";
+    return parse_object(out.as_str());
+}

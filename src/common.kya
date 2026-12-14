@@ -1,0 +1,49 @@
+//! STIX 2.1 common property helpers.
+
+mod std;
+
+import std::str::clone;
+import std::vec::Vec;
+import std::vec::with_capacity;
+
+pub struct ExternalReference {
+    pub source_name: string,
+    pub description: string,
+    pub url: string,
+    pub external_id: string,
+}
+
+pub fn external_reference(source_name: &str, external_id: &str) -> ExternalReference {
+    return ExternalReference {
+        source_name: clone(source_name),
+        description: "",
+        url: "",
+        external_id: clone(external_id),
+    };
+}
+
+pub struct KillChainPhase {
+    pub kill_chain_name: string,
+    pub phase_name: string,
+}
+
+pub fn kill_chain_phase(chain: &str, phase: &str) -> KillChainPhase {
+    return KillChainPhase {
+        kill_chain_name: clone(chain),
+        phase_name: clone(phase),
+    };
+}
+
+pub fn empty_string_list() -> Vec<string> {
+    return with_capacity<string>(0usize);
+}
+
+pub fn string_list_one(v: &str) -> Vec<string> {
+    let mut out = with_capacity<string>(1usize);
+    out.push(clone(v));
+    return out;
+}
+
+pub fn string_list_push(list: &mut Vec<string>, v: &str) {
+    list.push(clone(v));
+}

@@ -1,0 +1,303 @@
+//! TAXII 2.1 protocol dispatcher over CollectionStore.
+
+mod std;
+
+import bundle::parse_envelope_objects;
+import bundle::serialize_envelope_raws;
+import error::CstiError;
+import error::err_auth;
+import error::err_http;
+import error::err_not_found;
+import object::serialize_object;
+import std::result::Result;
+import std::str::clone;
+import std::str::slice;
+import std::str::starts_with;
+import std::vec::with_capacity;
+import store::CollectionStore;
+import store::store_add_objects;
+import store::store_get_collection;
+import store::store_get_object;
+import store::store_get_object_raws;
+import store::store_get_status;
+import store::store_list_collections;
+import store::store_manifest;
+import taxii_auth::check_authorization;
+import taxii_types::ApiRoot;
+import taxii_types::Discovery;
+import taxii_types::serialize_api_root;
+import taxii_types::serialize_collection;
+import taxii_types::serialize_collections;
+import taxii_types::serialize_discovery;
+import taxii_types::serialize_manifest;
+import taxii_types::serialize_status;
+import taxii_types::taxii_error_body;
+import types::MEDIA_STIX;
+import types::MEDIA_TAXII;
+
+pub struct TaxiiRequest {
+    pub method: string,
+    pub path: string,
+    pub authorization: string,
+    pub accept: string,
+    pub content_type: string,
+    pub body: string,
+}
+
+pub struct TaxiiResponse {
+    pub status: i32,
+    pub content_type: string,
+    pub body: string,
+}
+
+pub fn taxii_request(
+    method: &str,
+    path: &str,
+    authorization: &str,
+    body: &str
+) -> TaxiiRequest {
+    return TaxiiRequest {
+        method: clone(method),
+        path: clone(path),
+        authorization: clone(authorization),
+        accept: clone(MEDIA_TAXII),
+        content_type: clone(MEDIA_TAXII),
+        body: clone(body),
+    };
+}
+
+fn resp(status: i32, content_type: &str, body: &str) -> TaxiiResponse {
+    return TaxiiResponse {
+        status: status,
+        content_type: clone(content_type),
+        body: clone(body),
+    };
+}
+
+fn err_resp(status: i32, title: &str, description: &str, code: &str) -> TaxiiResponse {
+    let body = taxii_error_body(title, description, code);
+    return resp(status, MEDIA_TAXII, body.as_str());
+}
+
+fn path_trim_slash(p: &str) -> string {
+    let n = len(p);
+    if n > 1 && p[n - 1] == 47u8 {
+        return slice(p, 0usize, n - 1);
+    }
+    return clone(p);
+}
+
+/// Dispatch one TAXII request against an in-memory store.
+pub fn dispatch(store: &mut CollectionStore, req: &TaxiiRequest) -> TaxiiResponse {
+    if store.require_auth {
+        match check_authorization(&store.auth, req.authorization.as_str()) {
+            Err(_) => {
+                return err_resp(401, "Unauthorized", "authentication required", "authentication-required");
+            }
+            Ok(_) => {}
+        };
+    }
+
+    let path = path_trim_slash(req.path.as_str());
+    let method = req.method.as_str();
+
+    // Discovery: GET /taxii2/
+    if method == "GET" && (path.as_str() == "/taxii2" || path.as_str() == "taxii2") {
+        let mut roots = with_capacity<string>(1usize);
+        roots.push(clone(store.api_root_path.as_str()));
+        let d = Discovery {
+            title: clone(store.title.as_str()),
+            description: clone(store.description.as_str()),
+            contact: "",
+            default_url: clone(store.api_root_path.as_str()),
+            api_roots: roots,
+        };
+        let body = serialize_discovery(&d);
+        return resp(200, MEDIA_TAXII, body.as_str());
+    }
+
+    let root = path_trim_slash(store.api_root_path.as_str());
+    // Normalize: compare path against api root and subpaths
+    // Accept paths like /api1, /api1/collections, etc.
+    let root_cmp = if starts_with(root.as_str(), "/") {
+        clone(root.as_str())
+    } else {
+        clone("/") + clone(root.as_str())
+    };
+
+    if method == "GET" && path.as_str() == root_cmp.as_str() {
+        let mut versions = with_capacity<string>(1usize);
+        versions.push(clone("application/taxii+json;version=2.1"));
+        let a = ApiRoot {
+            title: clone(store.title.as_str()),
+            description: clone(store.description.as_str()),
+            versions: versions,
+            max_content_length: 10485760,
+        };
+        let body = serialize_api_root(&a);
+        return resp(200, MEDIA_TAXII, body.as_str());
+    }
+
+    let collections_path = clone(root_cmp.as_str()) + "/collections";
+    if method == "GET" && path.as_str() == collections_path.as_str() {
+        let list = store_list_collections(store);
+        let body = serialize_collections(&list);
+        return resp(200, MEDIA_TAXII, body.as_str());
+    }
+
+    // /collections/{id}
+    if starts_with(path.as_str(), (clone(collections_path.as_str()) + "/").as_str()) {
+        let rest = slice(
+            path.as_str(),
+            len(collections_path.as_str()) + 1,
+            len(path.as_str())
+        );
+        // rest = id or id/objects or id/manifest or id/objects/{oid}
+        let mut col_id = clone("");
+        let mut sub = clone("");
+        let mut object_id = clone("");
+        let rs = rest.as_str();
+        let rn = len(rs);
+        let mut slash = rn;
+        let mut i = 0usize;
+        while i < rn {
+            if rs[i] == 47u8 {
+                slash = i;
+                break;
+            }
+            i = i + 1;
+        }
+        if slash == rn {
+            col_id = rest;
+        } else {
+            col_id = slice(rs, 0usize, slash);
+            let after = slice(rs, slash + 1, rn);
+            let as_ = after.as_str();
+            let an = len(as_);
+            let mut slash2 = an;
+            let mut j = 0usize;
+            while j < an {
+                if as_[j] == 47u8 {
+                    slash2 = j;
+                    break;
+                }
+                j = j + 1;
+            }
+            if slash2 == an {
+                sub = after;
+            } else {
+                sub = slice(as_, 0usize, slash2);
+                object_id = slice(as_, slash2 + 1, an);
+            }
+        }
+
+        if len(sub.as_str()) == 0 {
+            if method == "GET" {
+                match store_get_collection(store, col_id.as_str()) {
+                    Err(_) => {
+                        return err_resp(404, "Not Found", "collection", "not-found");
+                    }
+                    Ok(c) => {
+                        let body = serialize_collection(&c);
+                        return resp(200, MEDIA_TAXII, body.as_str());
+                    }
+                };
+            }
+            return err_resp(405, "Method Not Allowed", "method", "method-not-allowed");
+        }
+
+        if sub.as_str() == "manifest" && method == "GET" {
+            match store_manifest(store, col_id.as_str()) {
+                Err(_) => {
+                    return err_resp(404, "Not Found", "collection", "not-found");
+                }
+                Ok(m) => {
+                    let body = serialize_manifest(&m);
+                    return resp(200, MEDIA_TAXII, body.as_str());
+                }
+            };
+        }
+
+        if sub.as_str() == "objects" {
+            if method == "GET" && len(object_id.as_str()) == 0 {
+                match store_get_object_raws(store, col_id.as_str()) {
+                    Err(_) => {
+                        return err_resp(404, "Not Found", "collection", "not-found");
+                    }
+                    Ok(raws) => {
+                        let body = serialize_envelope_raws(&raws);
+                        return resp(200, MEDIA_STIX, body.as_str());
+                    }
+                };
+            }
+            if method == "GET" && len(object_id.as_str()) > 0 {
+                match store_get_object(store, col_id.as_str(), object_id.as_str()) {
+                    Err(_) => {
+                        return err_resp(404, "Not Found", "object", "not-found");
+                    }
+                    Ok(obj) => {
+                        let body = serialize_object(&obj);
+                        return resp(200, MEDIA_STIX, body.as_str());
+                    }
+                };
+            }
+            if method == "POST" && len(object_id.as_str()) == 0 {
+                match parse_envelope_objects(req.body.as_str()) {
+                    Err(e) => {
+                        return err_resp(400, "Bad Request", e.message.as_str(), "bad-request");
+                    }
+                    Ok(objs) => {
+                        match store_add_objects(store, col_id.as_str(), &objs) {
+                            Err(_) => {
+                                return err_resp(404, "Not Found", "collection", "not-found");
+                            }
+                            Ok(st) => {
+                                let body = serialize_status(&st);
+                                return resp(202, MEDIA_TAXII, body.as_str());
+                            }
+                        };
+                    }
+                };
+            }
+        }
+    }
+
+    // status
+    let status_prefix = clone(root_cmp.as_str()) + "/status/";
+    if method == "GET" && starts_with(path.as_str(), status_prefix.as_str()) {
+        let sid = slice(path.as_str(), len(status_prefix.as_str()), len(path.as_str()));
+        match store_get_status(store, sid.as_str()) {
+            Err(_) => {
+                return err_resp(404, "Not Found", "status", "not-found");
+            }
+            Ok(st) => {
+                let body = serialize_status(&st);
+                return resp(200, MEDIA_TAXII, body.as_str());
+            }
+        };
+    }
+
+    return err_resp(404, "Not Found", "resource", "not-found");
+}
+
+/// Convenience: run dispatch and map auth/not-found to CstiError for in-process clients.
+pub fn dispatch_checked(
+    store: &mut CollectionStore,
+    req: &TaxiiRequest
+) -> Result<TaxiiResponse, CstiError> {
+    let r = dispatch(store, req);
+    if r.status == 401 {
+        let bad: Result<TaxiiResponse, CstiError> = Result::Err(err_auth("unauthorized"));
+        return bad;
+    }
+    if r.status == 404 {
+        let bad: Result<TaxiiResponse, CstiError> = Result::Err(err_not_found("resource"));
+        return bad;
+    }
+    if r.status >= 400 {
+        let bad: Result<TaxiiResponse, CstiError> = Result::Err(err_http("taxii error", r.status));
+        return bad;
+    }
+    let ok: Result<TaxiiResponse, CstiError> = Result::Ok(r);
+    return ok;
+}

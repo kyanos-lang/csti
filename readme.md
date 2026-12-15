@@ -50,7 +50,6 @@ fn main() {
 ./scripts/check-loopback.sh    # csti_loopback_ok
 ```
 
-Non-goals (v0.1): STIX/TAXII 1.x, pattern DSL evaluator, ATT&CK content pack,
-application ontology mapping, MISP/OpenCTI native connectors, OpenC2.
+Non-goals (v0.1): STIX/TAXII 1.x, pattern DSL evaluator, ATT&CK content pack, MISP/OpenCTI native connectors, OpenC2.
 
 Catalogue: [Packages](https://kyanoslang.org/packages).

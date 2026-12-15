@@ -109,6 +109,6 @@ fn main() {
     };
 
     println("csti_loopback_ok");
-    // Skip CollectionStore Drop (nested Vec Drop abort observed on some tip builds).
+    // Skip CollectionStore Drop (nested Vec Drop abort observed on some builds).
     exit(0);
 }

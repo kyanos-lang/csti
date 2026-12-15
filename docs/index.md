@@ -7,7 +7,7 @@ Package source of truth for integrating **`csti`** (**0.1.1**): enterprise
 Aimed at Kyanos **developers**, **programmers**, and **architects** wiring
 threat-intel ingest and partner share.
 
-Pure Kya over `std::json` and `std::net::client`. Requires toolchain
+Pure Kyanos over `std::json` and `std::net::client`. Requires toolchain
 **Kyanos 1.0.105**. Every fallible call returns `Result<T, CstiError>`.
 Does **not** map Indicators / Observations into your application data model —
 do that in the app.

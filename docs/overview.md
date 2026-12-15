@@ -3,7 +3,7 @@
 ## Goal
 
 Use one package for STIX object codec and TAXII transport without inventing a
-parallel CTI stack in tip std.
+parallel CTI stack in std.
 
 ## Invariants
 
@@ -12,7 +12,7 @@ parallel CTI stack in tip std.
 | Specs | OASIS STIX 2.1 + TAXII 2.1 |
 | Media types | `application/stix+json;version=2.1`, `application/taxii+json;version=2.1` |
 | Typed errors | `Result<T, CstiError>` on fallible calls |
-| Pure Kya | Built on `std::json` and `std::net::client` |
+| Pure Kyanos | Built on `std::json` and `std::net::client` |
 | App mapping | Apps map CTI objects into their own stores / models |
 
 ## Topology

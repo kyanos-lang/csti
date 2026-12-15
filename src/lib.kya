@@ -1,7 +1,7 @@
 //! `csti` 0.1.1 — enterprise STIX 2.1 + TAXII 2.1 connector for Kyanos.
 //!
 //! CyberSecurity Threat and Intelligence: codec, TAXII client, TAXII dispatch/store.
-//! Pure Kya over `std::json` and `std::net::client`.
+//! Pure Kyanos over `std::json` and `std::net::client`.
 
 mod std;
 pub mod error;

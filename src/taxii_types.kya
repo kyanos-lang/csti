@@ -1,0 +1,304 @@
+//! TAXII 2.1 resource types (JSON parse/serialize).
+
+mod std;
+
+import error::CstiError;
+import error::err_parse;
+import std::json::JsonValue;
+import std::json::encode_begin;
+import std::json::encode_finish;
+import std::json::field_bool;
+import std::json::field_i32;
+import std::json::field_json;
+import std::json::field_string;
+import std::json::parse as json_parse;
+import std::result::Result;
+import std::str::clone;
+import std::vec::Vec;
+import std::vec::with_capacity;
+
+pub struct Discovery {
+    pub title: string,
+    pub description: string,
+    pub contact: string,
+    pub default_url: string,
+    pub api_roots: Vec<string>,
+}
+
+pub struct ApiRoot {
+    pub title: string,
+    pub description: string,
+    pub versions: Vec<string>,
+    pub max_content_length: i32,
+}
+
+pub struct Collection {
+    pub id: string,
+    pub title: string,
+    pub description: string,
+    pub can_read: bool,
+    pub can_write: bool,
+    pub media_types: Vec<string>,
+}
+
+pub struct ManifestRecord {
+    pub id: string,
+    pub date_added: string,
+    pub version: string,
+    pub media_type: string,
+}
+
+pub struct Status {
+    pub id: string,
+    pub status: string,
+    pub request_timestamp: string,
+    pub total_count: i32,
+    pub success_count: i32,
+    pub failure_count: i32,
+    pub pending_count: i32,
+}
+
+fn parse_string_array(v: &JsonValue, key: &str) -> Vec<string> {
+    let mut out = with_capacity<string>(2usize);
+    if !v.has(key) {
+        return out;
+    }
+    let arr = v.get(key);
+    if !arr.is_array() {
+        return out;
+    }
+    let n = arr.array_count();
+    let mut i: i32 = 0;
+    while (i as usize) < n {
+        let el = arr.at(i);
+        out.push(el.string_value());
+        i = i + 1;
+    }
+    return out;
+}
+
+fn encode_string_array_json(values: &Vec<string>) -> string {
+    let mut arr = clone("[");
+    let n = values.size();
+    let mut i: usize = 0;
+    while i < n {
+        if i > 0usize {
+            arr = arr + ",";
+        }
+        arr = arr + "\"" + clone(values.get(i).as_str()) + "\"";
+        i = i + 1;
+    }
+    arr = arr + "]";
+    return arr;
+}
+
+pub fn parse_discovery(text: &str) -> Result<Discovery, CstiError> {
+    match json_parse(text) {
+        Err(_) => {
+            let bad: Result<Discovery, CstiError> = Result::Err(err_parse("discovery JSON"));
+            return bad;
+        }
+        Ok(v) => {
+            let ok: Result<Discovery, CstiError> = Result::Ok(Discovery {
+                title: v.get_string("title"),
+                description: v.get_string("description"),
+                contact: v.get_string("contact"),
+                default_url: v.get_string("default"),
+                api_roots: parse_string_array(&v, "api_roots"),
+            });
+            return ok;
+        }
+    };
+}
+
+pub fn serialize_discovery(d: &Discovery) -> string {
+    encode_begin();
+    field_string("title", d.title.as_str());
+    if len(d.description.as_str()) > 0 {
+        field_string("description", d.description.as_str());
+    }
+    if len(d.contact.as_str()) > 0 {
+        field_string("contact", d.contact.as_str());
+    }
+    if len(d.default_url.as_str()) > 0 {
+        field_string("default", d.default_url.as_str());
+    }
+    field_json("api_roots", encode_string_array_json(&d.api_roots).as_str());
+    return encode_finish();
+}
+
+pub fn parse_api_root(text: &str) -> Result<ApiRoot, CstiError> {
+    match json_parse(text) {
+        Err(_) => {
+            let bad: Result<ApiRoot, CstiError> = Result::Err(err_parse("api-root JSON"));
+            return bad;
+        }
+        Ok(v) => {
+            let ok: Result<ApiRoot, CstiError> = Result::Ok(ApiRoot {
+                title: v.get_string("title"),
+                description: v.get_string("description"),
+                versions: parse_string_array(&v, "versions"),
+                max_content_length: v.get_i32("max_content_length"),
+            });
+            return ok;
+        }
+    };
+}
+
+pub fn serialize_api_root(a: &ApiRoot) -> string {
+    encode_begin();
+    field_string("title", a.title.as_str());
+    if len(a.description.as_str()) > 0 {
+        field_string("description", a.description.as_str());
+    }
+    field_json("versions", encode_string_array_json(&a.versions).as_str());
+    field_i32("max_content_length", a.max_content_length);
+    return encode_finish();
+}
+
+pub fn parse_collection(text: &str) -> Result<Collection, CstiError> {
+    match json_parse(text) {
+        Err(_) => {
+            let bad: Result<Collection, CstiError> = Result::Err(err_parse("collection JSON"));
+            return bad;
+        }
+        Ok(v) => {
+            let ok: Result<Collection, CstiError> = Result::Ok(Collection {
+                id: v.get_string("id"),
+                title: v.get_string("title"),
+                description: v.get_string("description"),
+                can_read: v.get_bool("can_read"),
+                can_write: v.get_bool("can_write"),
+                media_types: parse_string_array(&v, "media_types"),
+            });
+            return ok;
+        }
+    };
+}
+
+pub fn serialize_collection(c: &Collection) -> string {
+    encode_begin();
+    field_string("id", c.id.as_str());
+    field_string("title", c.title.as_str());
+    if len(c.description.as_str()) > 0 {
+        field_string("description", c.description.as_str());
+    }
+    field_bool("can_read", c.can_read);
+    field_bool("can_write", c.can_write);
+    field_json("media_types", encode_string_array_json(&c.media_types).as_str());
+    return encode_finish();
+}
+
+pub fn serialize_collections(list: &Vec<Collection>) -> string {
+    encode_begin();
+    let mut arr = clone("[");
+    let n = list.size();
+    let mut i: usize = 0;
+    while i < n {
+        if i > 0usize {
+            arr = arr + ",";
+        }
+        arr = arr + serialize_collection(list.get(i));
+        i = i + 1;
+    }
+    arr = arr + "]";
+    field_json("collections", arr.as_str());
+    return encode_finish();
+}
+
+pub fn parse_collections(text: &str) -> Result<Vec<Collection>, CstiError> {
+    match json_parse(text) {
+        Err(_) => {
+            let bad: Result<Vec<Collection>, CstiError> =
+                Result::Err(err_parse("collections JSON"));
+            return bad;
+        }
+        Ok(v) => {
+            let mut out = with_capacity<Collection>(2usize);
+            if !v.has("collections") {
+                let ok: Result<Vec<Collection>, CstiError> = Result::Ok(out);
+                return ok;
+            }
+            let arr = v.get("collections");
+            let n = arr.array_count();
+            let mut i: i32 = 0;
+            while (i as usize) < n {
+                let el = arr.at(i);
+                let raw = el.stringify();
+                match parse_collection(raw.as_str()) {
+                    Err(e) => {
+                        let bad: Result<Vec<Collection>, CstiError> = Result::Err(e);
+                        return bad;
+                    }
+                    Ok(c) => {
+                        out.push(c);
+                    }
+                };
+                i = i + 1;
+            }
+            let ok: Result<Vec<Collection>, CstiError> = Result::Ok(out);
+            return ok;
+        }
+    };
+}
+
+pub fn serialize_manifest(records: &Vec<ManifestRecord>) -> string {
+    encode_begin();
+    let mut arr = clone("[");
+    let n = records.size();
+    let mut i: usize = 0;
+    while i < n {
+        if i > 0usize {
+            arr = arr + ",";
+        }
+        let r = records.get(i);
+        arr = arr + "{\"id\":\"" + clone(r.id.as_str()) + "\",\"date_added\":\""
+            + clone(r.date_added.as_str()) + "\",\"version\":\"" + clone(r.version.as_str())
+            + "\",\"media_type\":\"" + clone(r.media_type.as_str()) + "\"}";
+        i = i + 1;
+    }
+    arr = arr + "]";
+    field_json("objects", arr.as_str());
+    return encode_finish();
+}
+
+pub fn serialize_status(s: &Status) -> string {
+    encode_begin();
+    field_string("id", s.id.as_str());
+    field_string("status", s.status.as_str());
+    field_string("request_timestamp", s.request_timestamp.as_str());
+    field_i32("total_count", s.total_count);
+    field_i32("success_count", s.success_count);
+    field_i32("failure_count", s.failure_count);
+    field_i32("pending_count", s.pending_count);
+    return encode_finish();
+}
+
+pub fn parse_status(text: &str) -> Result<Status, CstiError> {
+    match json_parse(text) {
+        Err(_) => {
+            let bad: Result<Status, CstiError> = Result::Err(err_parse("status JSON"));
+            return bad;
+        }
+        Ok(v) => {
+            let ok: Result<Status, CstiError> = Result::Ok(Status {
+                id: v.get_string("id"),
+                status: v.get_string("status"),
+                request_timestamp: v.get_string("request_timestamp"),
+                total_count: v.get_i32("total_count"),
+                success_count: v.get_i32("success_count"),
+                failure_count: v.get_i32("failure_count"),
+                pending_count: v.get_i32("pending_count"),
+            });
+            return ok;
+        }
+    };
+}
+
+pub fn taxii_error_body(title: &str, description: &str, error_code: &str) -> string {
+    encode_begin();
+    field_string("title", title);
+    field_string("description", description);
+    field_string("error_code", error_code);
+    return encode_finish();
+}

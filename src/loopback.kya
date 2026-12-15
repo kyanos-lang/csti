@@ -1,0 +1,114 @@
+//! In-process TAXII dispatch loopback → `csti_loopback_ok`.
+
+mod std;
+mod error;
+mod types;
+mod id;
+mod common;
+mod object;
+mod stix_json;
+mod sdo;
+mod sro;
+mod smo;
+mod bundle;
+mod taxii_types;
+mod taxii_auth;
+mod config;
+mod store;
+mod taxii_server;
+mod taxii_client;
+
+import bundle::serialize_envelope;
+import object::StixObject;
+import object::parse_object;
+import sdo::indicator_simple;
+import std::io::println;
+import std::process::exit;
+import std::str::clone;
+import std::vec::with_capacity;
+import store::store_add_collection;
+import store::store_new;
+import taxii_server::dispatch;
+import taxii_server::taxii_request;
+import taxii_types::parse_discovery;
+import taxii_types::parse_status;
+import types::MEDIA_STIX;
+
+fn main() {
+    let mut store = store_new("/api1");
+    store_add_collection(&mut store, "indicators", "Indicators", true, true);
+
+    let req = taxii_request("GET", "/taxii2", "", "");
+    let r = dispatch(&mut store, &req);
+    if r.status != 200 {
+        println("csti_loopback_discover_fail");
+        abort();
+    }
+    let disc_body = clone(r.body.as_str());
+    match parse_discovery(disc_body.as_str()) {
+        Err(_) => {
+            println("csti_loopback_disc_parse_fail");
+            abort();
+        }
+        Ok(d) => {
+            if d.api_roots.size() < 1usize {
+                println("csti_loopback_roots_fail");
+                abort();
+            }
+        }
+    };
+
+    let ind = indicator_simple("[ipv4-addr:value = '9.9.9.9']", "malicious-activity");
+    let oid = clone(ind.id.as_str());
+    let mut objs = with_capacity<StixObject>(1usize);
+    objs.push(ind);
+    let envelope = serialize_envelope(&objs);
+    objs.clear();
+
+    let path = "/api1/collections/indicators/objects";
+    let mut req3 = taxii_request("POST", path, "", envelope.as_str());
+    req3.content_type = clone(MEDIA_STIX);
+    let r3 = dispatch(&mut store, &req3);
+    if r3.status != 202 {
+        println("csti_loopback_add_fail");
+        abort();
+    }
+    let st_body = clone(r3.body.as_str());
+    match parse_status(st_body.as_str()) {
+        Err(_) => {
+            println("csti_loopback_status_fail");
+            abort();
+        }
+        Ok(st) => {
+            if st.success_count != 1 {
+                println("csti_loopback_add_count_fail");
+                abort();
+            }
+        }
+    };
+
+    let path_one = clone(path) + "/" + clone(oid.as_str());
+    let req5 = taxii_request("GET", path_one.as_str(), "", "");
+    let r5 = dispatch(&mut store, &req5);
+    if r5.status != 200 {
+        println("csti_loopback_one_fail");
+        abort();
+    }
+    let one_body = clone(r5.body.as_str());
+    match parse_object(one_body.as_str()) {
+        Err(_) => {
+            println("csti_loopback_one_parse_fail");
+            abort();
+        }
+        Ok(one) => {
+            if one.id.as_str() != oid.as_str() {
+                println("csti_loopback_one_id_fail");
+                abort();
+            }
+        }
+    };
+
+    println("csti_loopback_ok");
+    // Skip CollectionStore Drop (nested Vec Drop abort observed on some tip builds).
+    exit(0);
+}

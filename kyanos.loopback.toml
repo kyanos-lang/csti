@@ -1,0 +1,5 @@
+[package]
+name = "csti_loopback"
+version = "0.1.1"
+entry = "src/loopback.kya"
+kyanos = "1.0.105"

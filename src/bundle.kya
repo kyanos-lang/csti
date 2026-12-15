@@ -1,0 +1,188 @@
+//! STIX 2.1 Bundle parse/serialize.
+
+mod std;
+
+import error::CstiError;
+import error::err_parse;
+import id::new_id;
+import object::StixObject;
+import object::parse_object_value;
+import object::serialize_object;
+import std::json::JsonValue;
+import std::json::encode_begin;
+import std::json::encode_finish;
+import std::json::field_json;
+import std::json::field_string;
+import std::json::parse as json_parse;
+import std::result::Result;
+import std::str::clone;
+import std::vec::Vec;
+import std::vec::with_capacity;
+import types::TYPE_BUNDLE;
+
+pub struct Bundle {
+    pub id: string,
+    pub objects: Vec<StixObject>,
+}
+
+pub fn bundle_new() -> Bundle {
+    return Bundle {
+        id: new_id(TYPE_BUNDLE),
+        objects: with_capacity<StixObject>(4usize),
+    };
+}
+
+pub fn bundle_add(b: &mut Bundle, obj: StixObject) {
+    b.objects.push(obj);
+}
+
+pub fn serialize_bundle(b: &Bundle) -> string {
+    encode_begin();
+    field_string("type", TYPE_BUNDLE);
+    field_string("id", b.id.as_str());
+    let mut arr = clone("[");
+    let n = b.objects.size();
+    let mut i: usize = 0;
+    while i < n {
+        if i > 0usize {
+            arr = arr + ",";
+        }
+        arr = arr + serialize_object(b.objects.get(i));
+        i = i + 1;
+    }
+    arr = arr + "]";
+    field_json("objects", arr.as_str());
+    return encode_finish();
+}
+
+pub fn parse_bundle(text: &str) -> Result<Bundle, CstiError> {
+    match json_parse(text) {
+        Err(_) => {
+            let bad: Result<Bundle, CstiError> = Result::Err(err_parse("invalid bundle JSON"));
+            return bad;
+        }
+        Ok(v) => {
+            return parse_bundle_value(&v);
+        }
+    };
+}
+
+pub fn parse_bundle_value(v: &JsonValue) -> Result<Bundle, CstiError> {
+    if !v.is_object() {
+        let bad: Result<Bundle, CstiError> = Result::Err(err_parse("bundle must be object"));
+        return bad;
+    }
+    let t = v.get_string("type");
+    if t.as_str() != TYPE_BUNDLE {
+        let bad: Result<Bundle, CstiError> = Result::Err(err_parse("not a STIX bundle"));
+        return bad;
+    }
+    let id = v.get_string("id");
+    if len(id.as_str()) == 0 {
+        let bad: Result<Bundle, CstiError> = Result::Err(err_parse("bundle missing id"));
+        return bad;
+    }
+    let mut objects = with_capacity<StixObject>(4usize);
+    if v.has("objects") {
+        let arr = v.get("objects");
+        if !arr.is_array() {
+            let bad: Result<Bundle, CstiError> =
+                Result::Err(err_parse("bundle objects must be array"));
+            return bad;
+        }
+        let n = arr.array_count();
+        let mut i: i32 = 0;
+        while (i as usize) < n {
+            let child = arr.at(i);
+            match parse_object_value(&child) {
+                Err(e) => {
+                    let bad: Result<Bundle, CstiError> = Result::Err(e);
+                    return bad;
+                }
+                Ok(obj) => {
+                    objects.push(obj);
+                }
+            };
+            i = i + 1;
+        }
+    }
+    let ok: Result<Bundle, CstiError> = Result::Ok(Bundle { id: id, objects: objects });
+    return ok;
+}
+
+/// TAXII envelope: `{ "objects": [ ... ] }` (optional more).
+pub fn parse_envelope_objects(text: &str) -> Result<Vec<StixObject>, CstiError> {
+    match json_parse(text) {
+        Err(_) => {
+            let bad: Result<Vec<StixObject>, CstiError> =
+                Result::Err(err_parse("invalid envelope JSON"));
+            return bad;
+        }
+        Ok(v) => {
+            if !v.is_object() || !v.has("objects") {
+                let bad: Result<Vec<StixObject>, CstiError> =
+                    Result::Err(err_parse("envelope missing objects"));
+                return bad;
+            }
+            let arr = v.get("objects");
+            if !arr.is_array() {
+                let bad: Result<Vec<StixObject>, CstiError> =
+                    Result::Err(err_parse("envelope objects must be array"));
+                return bad;
+            }
+            let mut out = with_capacity<StixObject>(4usize);
+            let n = arr.array_count();
+            let mut i: i32 = 0;
+            while (i as usize) < n {
+                let child = arr.at(i);
+                match parse_object_value(&child) {
+                    Err(e) => {
+                        let bad: Result<Vec<StixObject>, CstiError> = Result::Err(e);
+                        return bad;
+                    }
+                    Ok(obj) => {
+                        out.push(obj);
+                    }
+                };
+                i = i + 1;
+            }
+            let ok: Result<Vec<StixObject>, CstiError> = Result::Ok(out);
+            return ok;
+        }
+    };
+}
+
+pub fn serialize_envelope(objects: &Vec<StixObject>) -> string {
+    encode_begin();
+    let mut arr = clone("[");
+    let n = objects.size();
+    let mut i: usize = 0;
+    while i < n {
+        if i > 0usize {
+            arr = arr + ",";
+        }
+        arr = arr + serialize_object(objects.get(i));
+        i = i + 1;
+    }
+    arr = arr + "]";
+    field_json("objects", arr.as_str());
+    return encode_finish();
+}
+
+/// Build a TAXII/STIX objects envelope from pre-serialized object JSON texts.
+pub fn serialize_envelope_raws(raws: &Vec<string>) -> string {
+    encode_begin();
+    let mut arr = clone("[");
+    let n = raws.size();
+    let mut i: usize = 0;
+    while i < n {
+        if i > 0usize {
+            arr = arr + ",";
+        }
+        arr = arr + clone(raws.get(i).as_str());
+        i = i + 1;
+    }
+    arr = arr + "]";
+    field_json("objects", arr.as_str());
+    return encode_finish();
+}

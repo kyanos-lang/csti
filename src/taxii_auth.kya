@@ -1,0 +1,77 @@
+//! TAXII auth header builders (Basic + Bearer).
+
+mod std;
+
+import error::CstiError;
+import error::err_auth;
+import std::encode::base64::encode as b64_encode;
+import std::result::Result;
+import std::str::clone;
+import std::str::to_utf8;
+
+pub const AUTH_NONE: i32 = 0;
+pub const AUTH_BASIC: i32 = 1;
+pub const AUTH_BEARER: i32 = 2;
+
+pub struct AuthConfig {
+    pub kind: i32,
+    pub username: string,
+    pub password: string,
+    pub bearer: string,
+}
+
+pub fn auth_none() -> AuthConfig {
+    return AuthConfig {
+        kind: AUTH_NONE,
+        username: "",
+        password: "",
+        bearer: "",
+    };
+}
+
+pub fn auth_basic(user: &str, pass: &str) -> AuthConfig {
+    return AuthConfig {
+        kind: AUTH_BASIC,
+        username: clone(user),
+        password: clone(pass),
+        bearer: "",
+    };
+}
+
+pub fn auth_bearer(token: &str) -> AuthConfig {
+    return AuthConfig {
+        kind: AUTH_BEARER,
+        username: "",
+        password: "",
+        bearer: clone(token),
+    };
+}
+
+/// Build `Authorization` header value, or empty when AUTH_NONE.
+pub fn authorization_header(auth: &AuthConfig) -> string {
+    if auth.kind == AUTH_BEARER {
+        return clone("Bearer ") + clone(auth.bearer.as_str());
+    }
+    if auth.kind == AUTH_BASIC {
+        let pair = clone(auth.username.as_str()) + ":" + clone(auth.password.as_str());
+        let bytes = to_utf8(pair.as_str());
+        let b64 = b64_encode(bytes.as_slice());
+        return clone("Basic ") + b64;
+    }
+    return clone("");
+}
+
+/// Validate incoming Authorization header against expected auth (server side).
+pub fn check_authorization(auth: &AuthConfig, header_value: &str) -> Result<(), CstiError> {
+    if auth.kind == AUTH_NONE {
+        let ok: Result<(), CstiError> = Result::Ok(());
+        return ok;
+    }
+    let expected = authorization_header(auth);
+    if len(header_value) == 0 || header_value != expected.as_str() {
+        let bad: Result<(), CstiError> = Result::Err(err_auth("unauthorized"));
+        return bad;
+    }
+    let ok: Result<(), CstiError> = Result::Ok(());
+    return ok;
+}

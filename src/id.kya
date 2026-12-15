@@ -1,0 +1,71 @@
+//! STIX 2.1 identifier helpers (`type--uuid`).
+
+mod std;
+
+import error::CstiError;
+import error::err_arg;
+import error::err_parse;
+import std::result::Result;
+import std::str::clone;
+import std::str::slice;
+import std::uuid::generate as uuid_generate;
+import std::uuid::to_string as uuid_to_string;
+
+/// Build `type--uuid` for a STIX type name.
+pub fn new_id(object_type: &str) -> string {
+    let u = uuid_generate();
+    return clone(object_type) + "--" + uuid_to_string(u);
+}
+
+/// True when `id` has form `prefix--uuid` (36-char UUID after `--`).
+pub fn id_valid(id: &str) -> bool {
+    let n = len(id);
+    if n < 40 {
+        return false;
+    }
+    let mut dash = 0usize;
+    let mut i = 0usize;
+    while i < n {
+        if id[i] == 45u8 {
+            // look for `--`
+            if i + 1 < n && id[i + 1] == 45u8 {
+                dash = i;
+                break;
+            }
+        }
+        i = i + 1;
+    }
+    if dash == 0usize {
+        return false;
+    }
+    let uuid_part = slice(id, dash + 2, n);
+    return len(uuid_part.as_str()) == 36;
+}
+
+/// Extract type prefix before `--`, or empty.
+pub fn id_type_prefix(id: &str) -> string {
+    let n = len(id);
+    let mut i = 0usize;
+    while i + 1 < n {
+        if id[i] == 45u8 && id[i + 1] == 45u8 {
+            return slice(id, 0usize, i);
+        }
+        i = i + 1;
+    }
+    return clone("");
+}
+
+/// Require that `id` matches `expected_type--…`.
+pub fn id_check_type(id: &str, expected_type: &str) -> Result<(), CstiError> {
+    if !id_valid(id) {
+        let bad: Result<(), CstiError> = Result::Err(err_parse("invalid STIX id"));
+        return bad;
+    }
+    let pref = id_type_prefix(id);
+    if pref.as_str() != expected_type {
+        let bad: Result<(), CstiError> = Result::Err(err_arg("STIX id type prefix mismatch"));
+        return bad;
+    }
+    let ok: Result<(), CstiError> = Result::Ok(());
+    return ok;
+}

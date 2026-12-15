@@ -1,0 +1,240 @@
+//! TAXII 2.1 HTTPS client + in-process local client over `dispatch`.
+
+mod std;
+
+import bundle::parse_envelope_objects;
+import bundle::serialize_envelope;
+import config::CstiConfig;
+import error::CstiError;
+import error::err_http;
+import error::err_io;
+import object::StixObject;
+import object::parse_object;
+import std::net::client::request;
+import std::net::client::set_allow_private;
+import std::result::Result;
+import std::str::clone;
+import std::str::slice;
+import std::vec::Vec;
+import std::vec::with_capacity;
+import store::CollectionStore;
+import taxii_auth::authorization_header;
+import taxii_server::dispatch;
+import taxii_server::taxii_request;
+import taxii_types::ApiRoot;
+import taxii_types::Collection;
+import taxii_types::Discovery;
+import taxii_types::Status;
+import taxii_types::parse_api_root;
+import taxii_types::parse_collection;
+import taxii_types::parse_collections;
+import taxii_types::parse_discovery;
+import taxii_types::parse_status;
+import types::MEDIA_STIX;
+import types::MEDIA_TAXII;
+
+fn join_url(base: &str, rel: &str) -> string {
+    let bn = len(base);
+    let mut b = clone(base);
+    if bn > 0 && base[bn - 1] == 47u8 {
+        // ok
+    } else {
+        b = b + "/";
+    }
+    if len(rel) > 0 && rel[0] == 47u8 {
+        return b + clone(slice(rel, 1usize, len(rel)).as_str());
+    }
+    return b + clone(rel);
+}
+
+fn header_pairs(cfg: &CstiConfig, accept: &str, content_type: &str) -> (Vec<string>, Vec<string>) {
+    let mut keys = with_capacity<string>(4usize);
+    let mut vals = with_capacity<string>(4usize);
+    keys.push(clone("Accept"));
+    vals.push(clone(accept));
+    if len(content_type) > 0 {
+        keys.push(clone("Content-Type"));
+        vals.push(clone(content_type));
+    }
+    let auth = authorization_header(&cfg.auth);
+    if len(auth.as_str()) > 0 {
+        keys.push(clone("Authorization"));
+        vals.push(auth);
+    }
+    return (keys, vals);
+}
+
+fn http_do(
+    cfg: &CstiConfig,
+    method: &str,
+    url: &str,
+    accept: &str,
+    content_type: &str,
+    body: &str
+) -> Result<string, CstiError> {
+    set_allow_private(1);
+    let pair = header_pairs(cfg, accept, content_type);
+    let (keys, vals) = pair;
+    match request(method, url, &keys, &vals, body, cfg.timeout_ms) {
+        Err(_) => {
+            let bad: Result<string, CstiError> = Result::Err(err_io("taxii http request failed"));
+            return bad;
+        }
+        Ok(resp) => {
+            if resp.status < 200 || resp.status >= 300 {
+                if resp.status == 202 {
+                    let ok: Result<string, CstiError> = Result::Ok(clone(resp.body.as_str()));
+                    return ok;
+                }
+                let bad: Result<string, CstiError> =
+                    Result::Err(err_http("taxii http status", resp.status));
+                return bad;
+            }
+            let ok: Result<string, CstiError> = Result::Ok(clone(resp.body.as_str()));
+            return ok;
+        }
+    };
+}
+
+pub fn discover(cfg: &CstiConfig) -> Result<Discovery, CstiError> {
+    let body = http_do(cfg, "GET", cfg.taxii_url.as_str(), MEDIA_TAXII, "", "")?;
+    return parse_discovery(body.as_str());
+}
+
+pub fn get_api_root(cfg: &CstiConfig) -> Result<ApiRoot, CstiError> {
+    let body = http_do(cfg, "GET", cfg.api_root.as_str(), MEDIA_TAXII, "", "")?;
+    return parse_api_root(body.as_str());
+}
+
+pub fn list_collections(cfg: &CstiConfig) -> Result<Vec<Collection>, CstiError> {
+    let url = join_url(cfg.api_root.as_str(), "collections/");
+    let body = http_do(cfg, "GET", url.as_str(), MEDIA_TAXII, "", "")?;
+    return parse_collections(body.as_str());
+}
+
+pub fn get_collection(cfg: &CstiConfig, collection_id: &str) -> Result<Collection, CstiError> {
+    let url = join_url(cfg.api_root.as_str(), (clone("collections/") + clone(collection_id) + "/").as_str());
+    let body = http_do(cfg, "GET", url.as_str(), MEDIA_TAXII, "", "")?;
+    return parse_collection(body.as_str());
+}
+
+pub fn get_objects(cfg: &CstiConfig, collection_id: &str) -> Result<Vec<StixObject>, CstiError> {
+    let url = join_url(
+        cfg.api_root.as_str(),
+        (clone("collections/") + clone(collection_id) + "/objects/").as_str()
+    );
+    let body = http_do(cfg, "GET", url.as_str(), MEDIA_STIX, "", "")?;
+    return parse_envelope_objects(body.as_str());
+}
+
+pub fn get_object(
+    cfg: &CstiConfig,
+    collection_id: &str,
+    object_id: &str
+) -> Result<StixObject, CstiError> {
+    let url = join_url(
+        cfg.api_root.as_str(),
+        (clone("collections/") + clone(collection_id) + "/objects/" + clone(object_id) + "/").as_str()
+    );
+    let body = http_do(cfg, "GET", url.as_str(), MEDIA_STIX, "", "")?;
+    return parse_object(body.as_str());
+}
+
+pub fn add_objects(
+    cfg: &CstiConfig,
+    collection_id: &str,
+    objects: &Vec<StixObject>
+) -> Result<Status, CstiError> {
+    let url = join_url(
+        cfg.api_root.as_str(),
+        (clone("collections/") + clone(collection_id) + "/objects/").as_str()
+    );
+    let envelope = serialize_envelope(objects);
+    let body = http_do(cfg, "POST", url.as_str(), MEDIA_TAXII, MEDIA_STIX, envelope.as_str())?;
+    return parse_status(body.as_str());
+}
+
+pub fn get_status(cfg: &CstiConfig, status_id: &str) -> Result<Status, CstiError> {
+    let url = join_url(cfg.api_root.as_str(), (clone("status/") + clone(status_id) + "/").as_str());
+    let body = http_do(cfg, "GET", url.as_str(), MEDIA_TAXII, "", "")?;
+    return parse_status(body.as_str());
+}
+
+// --- In-process local client (same dispatch path as a mounted server) ---
+
+fn local_auth_header(store: &CollectionStore) -> string {
+    return authorization_header(&store.auth);
+}
+
+pub fn local_discover(store: &mut CollectionStore) -> Result<Discovery, CstiError> {
+    let req = taxii_request("GET", "/taxii2", local_auth_header(store).as_str(), "");
+    let r = dispatch(store, &req);
+    if r.status != 200 {
+        let bad: Result<Discovery, CstiError> = Result::Err(err_http("local discover", r.status));
+        return bad;
+    }
+    return parse_discovery(r.body.as_str());
+}
+
+pub fn local_list_collections(store: &mut CollectionStore) -> Result<Vec<Collection>, CstiError> {
+    let path = clone(store.api_root_path.as_str()) + "/collections";
+    let req = taxii_request("GET", path.as_str(), local_auth_header(store).as_str(), "");
+    let r = dispatch(store, &req);
+    if r.status != 200 {
+        let bad: Result<Vec<Collection>, CstiError> =
+            Result::Err(err_http("local collections", r.status));
+        return bad;
+    }
+    return parse_collections(r.body.as_str());
+}
+
+pub fn local_add_objects(
+    store: &mut CollectionStore,
+    collection_id: &str,
+    objects: &Vec<StixObject>
+) -> Result<Status, CstiError> {
+    let path = clone(store.api_root_path.as_str()) + "/collections/" + clone(collection_id)
+        + "/objects";
+    let envelope = serialize_envelope(objects);
+    let mut req = taxii_request("POST", path.as_str(), local_auth_header(store).as_str(), envelope.as_str());
+    req.content_type = clone(MEDIA_STIX);
+    let r = dispatch(store, &req);
+    if r.status != 202 && r.status != 200 {
+        let bad: Result<Status, CstiError> = Result::Err(err_http("local add", r.status));
+        return bad;
+    }
+    return parse_status(r.body.as_str());
+}
+
+pub fn local_get_objects(
+    store: &mut CollectionStore,
+    collection_id: &str
+) -> Result<Vec<StixObject>, CstiError> {
+    let path = clone(store.api_root_path.as_str()) + "/collections/" + clone(collection_id)
+        + "/objects";
+    let req = taxii_request("GET", path.as_str(), local_auth_header(store).as_str(), "");
+    let r = dispatch(store, &req);
+    if r.status != 200 {
+        let bad: Result<Vec<StixObject>, CstiError> =
+            Result::Err(err_http("local get objects", r.status));
+        return bad;
+    }
+    return parse_envelope_objects(r.body.as_str());
+}
+
+pub fn local_get_object(
+    store: &mut CollectionStore,
+    collection_id: &str,
+    object_id: &str
+) -> Result<StixObject, CstiError> {
+    let path = clone(store.api_root_path.as_str()) + "/collections/" + clone(collection_id)
+        + "/objects/" + clone(object_id);
+    let req = taxii_request("GET", path.as_str(), local_auth_header(store).as_str(), "");
+    let r = dispatch(store, &req);
+    if r.status != 200 {
+        let bad: Result<StixObject, CstiError> =
+            Result::Err(err_http("local get object", r.status));
+        return bad;
+    }
+    return parse_object(r.body.as_str());
+}

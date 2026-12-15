@@ -1,0 +1,224 @@
+//! Offline CSTI smoke → `csti_smoke_ok`.
+
+mod std;
+mod error;
+mod types;
+mod id;
+mod common;
+mod object;
+mod stix_json;
+mod sdo;
+mod sro;
+mod smo;
+mod bundle;
+mod taxii_types;
+mod taxii_auth;
+mod config;
+mod store;
+mod taxii_server;
+mod taxii_client;
+
+import bundle::bundle_add;
+import bundle::bundle_new;
+import bundle::parse_bundle;
+import bundle::serialize_bundle;
+import id::id_valid;
+import id::new_id;
+import object::object_get_string;
+import object::object_has;
+import object::parse_object;
+import object::serialize_object;
+import sdo::indicator_simple;
+import sdo::malware_simple;
+import sdo::threat_actor_simple;
+import sdo::attack_pattern;
+import sdo::campaign;
+import sdo::course_of_action;
+import sdo::grouping;
+import sdo::identity_simple;
+import sdo::infrastructure;
+import sdo::intrusion_set;
+import sdo::location;
+import sdo::malware_analysis;
+import sdo::note;
+import sdo::observed_data;
+import sdo::opinion;
+import sdo::report;
+import sdo::tool;
+import sdo::vulnerability;
+import smo::marking_tlp_white;
+import sro::relationship;
+import std::io::println;
+import std::str::clone;
+import std::vec::with_capacity;
+import stix_json::object_with_extra;
+import taxii_types::parse_collection;
+import taxii_types::parse_discovery;
+import types::TYPE_INDICATOR;
+
+fn expect(cond: bool, label: &str) {
+    if cond {
+        println(clone(label) + "_ok");
+    } else {
+        println(clone(label) + "_FAIL");
+        abort();
+    }
+}
+
+fn fail(label: &str) {
+    println(clone(label) + "_FAIL");
+    abort();
+}
+
+fn test_id() {
+    let id = new_id(TYPE_INDICATOR);
+    expect(id_valid(id.as_str()), "id_valid");
+    expect(id_valid("not-an-id") == false, "id_bad");
+}
+
+fn test_indicator() {
+    let ind = indicator_simple("[ipv4-addr:value = '1.2.3.4']", "malicious-activity");
+    expect(ind.object_type.as_str() == "indicator", "ind_type");
+    expect(id_valid(ind.id.as_str()), "ind_id");
+    let raw = serialize_object(&ind);
+    match parse_object(raw.as_str()) {
+        Err(_) => {
+            fail("ind_parse");
+        }
+        Ok(again) => {
+            expect(again.id.as_str() == ind.id.as_str(), "ind_round");
+            expect(object_get_string(&again, "pattern").as_str() == "[ipv4-addr:value = '1.2.3.4']", "ind_pat");
+        }
+    };
+}
+
+fn test_relationship() {
+    let a = malware_simple("emotet");
+    let b = threat_actor_simple("TA505");
+    let rel = relationship("attributed-to", a.id.as_str(), b.id.as_str(), "");
+    expect(rel.object_type.as_str() == "relationship", "rel_type");
+    expect(object_get_string(&rel, "source_ref").as_str() == a.id.as_str(), "rel_src");
+}
+
+fn test_marking() {
+    let m = marking_tlp_white();
+    expect(m.object_type.as_str() == "marking-definition", "tlp_type");
+    expect(object_get_string(&m, "definition_type").as_str() == "tlp", "tlp_def");
+}
+
+fn test_bundle() {
+    let mut b = bundle_new();
+    bundle_add(&mut b, indicator_simple("[domain-name:value = 'evil.example']", "malicious-activity"));
+    bundle_add(&mut b, malware_simple("wannacry"));
+    let text = serialize_bundle(&b);
+    match parse_bundle(text.as_str()) {
+        Err(_) => {
+            fail("bundle_parse");
+        }
+        Ok(again) => {
+            expect(again.objects.size() == 2usize, "bundle_n");
+        }
+    };
+}
+
+fn test_extra() {
+    let ind = indicator_simple("[file:hashes.'SHA-256' = 'ab']", "anomalous-activity");
+    match object_with_extra(&ind, "x_og_case_id", "\"CASE-1\"") {
+        Err(_) => {
+            fail("extra");
+        }
+        Ok(ext) => {
+            expect(object_has(&ext, "x_og_case_id"), "extra_has");
+            match parse_object(serialize_object(&ext).as_str()) {
+                Err(_) => {
+                    fail("extra_rt");
+                }
+                Ok(again) => {
+                    expect(object_has(&again, "x_og_case_id"), "extra_rt_has");
+                }
+            };
+        }
+    };
+}
+
+fn test_more_sdos() {
+    let _ = attack_pattern("Spearphishing", "");
+    let _ = campaign("OpX", "");
+    let _ = intrusion_set("APT-X", "");
+    let _ = tool("mimikatz", "");
+    let _ = vulnerability("CVE-2024-0001", "");
+    let idn = identity_simple("ACME");
+    let mut r2 = with_capacity<string>(1usize);
+    r2.push(clone(idn.id.as_str()));
+    let _ = report("Weekly", "2024-01-01T00:00:00.000Z", &r2, "");
+    let _ = course_of_action("Patch", "");
+    let _ = location("HQ", "US", "");
+    let _ = note("seen", &r2, "");
+    let _ = grouping("g1", "suspicious-activity", &r2, "");
+    let _ = malware_analysis("sandbox", "malicious", "");
+    let _ = opinion("agree", &r2, "");
+    let mut infra_t = with_capacity<string>(1usize);
+    infra_t.push(clone("botnet"));
+    let _ = infrastructure("c2", &infra_t, "");
+    let _ = observed_data(
+        "2024-01-01T00:00:00.000Z",
+        "2024-01-01T00:00:00.000Z",
+        1,
+        "{\"0\":{\"type\":\"ipv4-addr\",\"value\":\"1.2.3.4\"}}",
+        ""
+    );
+    expect(true, "more_sdos");
+}
+
+fn test_bad_parse() {
+    match parse_object("{") {
+        Ok(_) => {
+            fail("bad_json");
+        }
+        Err(_) => {
+            expect(true, "bad_json");
+        }
+    };
+    match parse_object("{\"type\":\"indicator\"}") {
+        Ok(_) => {
+            fail("bad_missing");
+        }
+        Err(_) => {
+            expect(true, "bad_missing");
+        }
+    };
+}
+
+fn test_taxii_fixtures() {
+    let disc = "{\"title\":\"t\",\"api_roots\":[\"https://example/api1/\"]}";
+    match parse_discovery(disc) {
+        Err(_) => {
+            fail("disc");
+        }
+        Ok(d) => {
+            expect(d.title.as_str() == "t", "disc_title");
+        }
+    };
+    let col = "{\"id\":\"c1\",\"title\":\"Indicators\",\"can_read\":true,\"can_write\":false,\"media_types\":[\"application/stix+json;version=2.1\"]}";
+    match parse_collection(col) {
+        Err(_) => {
+            fail("col");
+        }
+        Ok(c) => {
+            expect(c.id.as_str() == "c1" && c.can_read, "col_ok");
+        }
+    };
+}
+
+fn main() {
+    test_id();
+    test_indicator();
+    test_relationship();
+    test_marking();
+    test_bundle();
+    test_extra();
+    test_more_sdos();
+    test_bad_parse();
+    test_taxii_fixtures();
+    println("csti_smoke_ok");
+}

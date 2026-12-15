@@ -1,0 +1,52 @@
+//! STIX 2.1 relationship and sighting builders.
+
+mod std;
+
+import id::new_id;
+import object::StixObject;
+import std::json::field_string;
+import std::str::clone;
+import std::vec::Vec;
+import stix_json::begin_object;
+import stix_json::encode_string_array;
+import stix_json::finish_object;
+import stix_json::resolve_ts;
+import types::TYPE_RELATIONSHIP;
+import types::TYPE_SIGHTING;
+
+fn ts_pair(created: &str) -> (string, string) {
+    let c = resolve_ts(created);
+    return (clone(c.as_str()), clone(c.as_str()));
+}
+
+pub fn relationship(
+    relationship_type: &str,
+    source_ref: &str,
+    target_ref: &str,
+    created: &str
+) -> StixObject {
+    let id = new_id(TYPE_RELATIONSHIP);
+    let pair = ts_pair(created);
+    let (c, m) = pair;
+    begin_object(TYPE_RELATIONSHIP, id.as_str(), c.as_str(), m.as_str());
+    field_string("relationship_type", relationship_type);
+    field_string("source_ref", source_ref);
+    field_string("target_ref", target_ref);
+    return finish_object(TYPE_RELATIONSHIP, id.as_str(), c.as_str(), m.as_str());
+}
+
+pub fn sighting(
+    sighting_of_ref: &str,
+    where_sighted_refs: &Vec<string>,
+    created: &str
+) -> StixObject {
+    let id = new_id(TYPE_SIGHTING);
+    let pair = ts_pair(created);
+    let (c, m) = pair;
+    begin_object(TYPE_SIGHTING, id.as_str(), c.as_str(), m.as_str());
+    field_string("sighting_of_ref", sighting_of_ref);
+    if where_sighted_refs.size() > 0usize {
+        encode_string_array("where_sighted_refs", where_sighted_refs);
+    }
+    return finish_object(TYPE_SIGHTING, id.as_str(), c.as_str(), m.as_str());
+}

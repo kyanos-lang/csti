@@ -1,0 +1,287 @@
+//! First-class STIX 2.1 SDO builders.
+
+mod std;
+
+import common::KillChainPhase;
+import common::string_list_one;
+import id::new_id;
+import object::StixObject;
+import std::json::field_bool;
+import std::json::field_i32;
+import std::json::field_json;
+import std::json::field_string;
+import std::str::clone;
+import std::vec::Vec;
+import stix_json::begin_object;
+import stix_json::encode_kill_chain_phases;
+import stix_json::encode_string_array;
+import stix_json::finish_object;
+import stix_json::resolve_ts;
+import types::TYPE_ATTACK_PATTERN;
+import types::TYPE_CAMPAIGN;
+import types::TYPE_COURSE_OF_ACTION;
+import types::TYPE_GROUPING;
+import types::TYPE_IDENTITY;
+import types::TYPE_INDICATOR;
+import types::TYPE_INFRASTRUCTURE;
+import types::TYPE_INTRUSION_SET;
+import types::TYPE_LOCATION;
+import types::TYPE_MALWARE;
+import types::TYPE_MALWARE_ANALYSIS;
+import types::TYPE_NOTE;
+import types::TYPE_OBSERVED_DATA;
+import types::TYPE_OPINION;
+import types::TYPE_REPORT;
+import types::TYPE_THREAT_ACTOR;
+import types::TYPE_TOOL;
+import types::TYPE_VULNERABILITY;
+
+fn ts_pair(created: &str, modified: &str) -> (string, string) {
+    let c = resolve_ts(created);
+    let m = if len(modified) == 0 { clone(c.as_str()) } else { resolve_ts(modified) };
+    return (c, m);
+}
+
+pub fn indicator(
+    pattern: &str,
+    pattern_type: &str,
+    valid_from: &str,
+    labels: &Vec<string>,
+    created: &str
+) -> StixObject {
+    let id = new_id(TYPE_INDICATOR);
+    let pair = ts_pair(created, "");
+    let (c, m) = pair;
+    begin_object(TYPE_INDICATOR, id.as_str(), c.as_str(), m.as_str());
+    field_string("pattern", pattern);
+    field_string("pattern_type", pattern_type);
+    field_string("valid_from", valid_from);
+    if labels.size() > 0usize {
+        encode_string_array("labels", labels);
+    }
+    return finish_object(TYPE_INDICATOR, id.as_str(), c.as_str(), m.as_str());
+}
+
+pub fn indicator_simple(pattern: &str, label: &str) -> StixObject {
+    let labels = string_list_one(label);
+    return indicator(
+        pattern,
+        "stix",
+        "2024-01-01T00:00:00.000Z",
+        &labels,
+        "2024-01-01T00:00:00.000Z"
+    );
+}
+
+pub fn malware(name: &str, is_family: bool, malware_types: &Vec<string>, created: &str) -> StixObject {
+    let id = new_id(TYPE_MALWARE);
+    let pair = ts_pair(created, "");
+    let (c, m) = pair;
+    begin_object(TYPE_MALWARE, id.as_str(), c.as_str(), m.as_str());
+    field_string("name", name);
+    field_bool("is_family", is_family);
+    if malware_types.size() > 0usize {
+        encode_string_array("malware_types", malware_types);
+    }
+    return finish_object(TYPE_MALWARE, id.as_str(), c.as_str(), m.as_str());
+}
+
+pub fn malware_simple(name: &str) -> StixObject {
+    let types = string_list_one("trojan");
+    return malware(name, true, &types, "");
+}
+
+pub fn threat_actor(name: &str, threat_actor_types: &Vec<string>, created: &str) -> StixObject {
+    let id = new_id(TYPE_THREAT_ACTOR);
+    let pair = ts_pair(created, "");
+    let (c, m) = pair;
+    begin_object(TYPE_THREAT_ACTOR, id.as_str(), c.as_str(), m.as_str());
+    field_string("name", name);
+    if threat_actor_types.size() > 0usize {
+        encode_string_array("threat_actor_types", threat_actor_types);
+    }
+    return finish_object(TYPE_THREAT_ACTOR, id.as_str(), c.as_str(), m.as_str());
+}
+
+pub fn threat_actor_simple(name: &str) -> StixObject {
+    let types = string_list_one("crime-syndicate");
+    return threat_actor(name, &types, "");
+}
+
+pub fn identity(name: &str, identity_class: &str, created: &str) -> StixObject {
+    let id = new_id(TYPE_IDENTITY);
+    let pair = ts_pair(created, "");
+    let (c, m) = pair;
+    begin_object(TYPE_IDENTITY, id.as_str(), c.as_str(), m.as_str());
+    field_string("name", name);
+    field_string("identity_class", identity_class);
+    return finish_object(TYPE_IDENTITY, id.as_str(), c.as_str(), m.as_str());
+}
+
+pub fn identity_simple(name: &str) -> StixObject {
+    return identity(name, "organization", "");
+}
+
+pub fn attack_pattern(name: &str, created: &str) -> StixObject {
+    let id = new_id(TYPE_ATTACK_PATTERN);
+    let pair = ts_pair(created, "");
+    let (c, m) = pair;
+    begin_object(TYPE_ATTACK_PATTERN, id.as_str(), c.as_str(), m.as_str());
+    field_string("name", name);
+    return finish_object(TYPE_ATTACK_PATTERN, id.as_str(), c.as_str(), m.as_str());
+}
+
+pub fn campaign(name: &str, created: &str) -> StixObject {
+    let id = new_id(TYPE_CAMPAIGN);
+    let pair = ts_pair(created, "");
+    let (c, m) = pair;
+    begin_object(TYPE_CAMPAIGN, id.as_str(), c.as_str(), m.as_str());
+    field_string("name", name);
+    return finish_object(TYPE_CAMPAIGN, id.as_str(), c.as_str(), m.as_str());
+}
+
+pub fn intrusion_set(name: &str, created: &str) -> StixObject {
+    let id = new_id(TYPE_INTRUSION_SET);
+    let pair = ts_pair(created, "");
+    let (c, m) = pair;
+    begin_object(TYPE_INTRUSION_SET, id.as_str(), c.as_str(), m.as_str());
+    field_string("name", name);
+    return finish_object(TYPE_INTRUSION_SET, id.as_str(), c.as_str(), m.as_str());
+}
+
+pub fn tool(name: &str, created: &str) -> StixObject {
+    let id = new_id(TYPE_TOOL);
+    let pair = ts_pair(created, "");
+    let (c, m) = pair;
+    begin_object(TYPE_TOOL, id.as_str(), c.as_str(), m.as_str());
+    field_string("name", name);
+    return finish_object(TYPE_TOOL, id.as_str(), c.as_str(), m.as_str());
+}
+
+pub fn vulnerability(name: &str, created: &str) -> StixObject {
+    let id = new_id(TYPE_VULNERABILITY);
+    let pair = ts_pair(created, "");
+    let (c, m) = pair;
+    begin_object(TYPE_VULNERABILITY, id.as_str(), c.as_str(), m.as_str());
+    field_string("name", name);
+    return finish_object(TYPE_VULNERABILITY, id.as_str(), c.as_str(), m.as_str());
+}
+
+pub fn infrastructure(name: &str, infra_types: &Vec<string>, created: &str) -> StixObject {
+    let id = new_id(TYPE_INFRASTRUCTURE);
+    let pair = ts_pair(created, "");
+    let (c, m) = pair;
+    begin_object(TYPE_INFRASTRUCTURE, id.as_str(), c.as_str(), m.as_str());
+    field_string("name", name);
+    if infra_types.size() > 0usize {
+        encode_string_array("infrastructure_types", infra_types);
+    }
+    return finish_object(TYPE_INFRASTRUCTURE, id.as_str(), c.as_str(), m.as_str());
+}
+
+pub fn observed_data(
+    first_observed: &str,
+    last_observed: &str,
+    number_observed: i32,
+    objects_json: &str,
+    created: &str
+) -> StixObject {
+    let id = new_id(TYPE_OBSERVED_DATA);
+    let pair = ts_pair(created, "");
+    let (c, m) = pair;
+    begin_object(TYPE_OBSERVED_DATA, id.as_str(), c.as_str(), m.as_str());
+    field_string("first_observed", first_observed);
+    field_string("last_observed", last_observed);
+    field_i32("number_observed", number_observed);
+    field_json("objects", objects_json);
+    return finish_object(TYPE_OBSERVED_DATA, id.as_str(), c.as_str(), m.as_str());
+}
+
+pub fn report(name: &str, published: &str, object_refs: &Vec<string>, created: &str) -> StixObject {
+    let id = new_id(TYPE_REPORT);
+    let pair = ts_pair(created, "");
+    let (c, m) = pair;
+    begin_object(TYPE_REPORT, id.as_str(), c.as_str(), m.as_str());
+    field_string("name", name);
+    field_string("published", published);
+    encode_string_array("object_refs", object_refs);
+    return finish_object(TYPE_REPORT, id.as_str(), c.as_str(), m.as_str());
+}
+
+pub fn course_of_action(name: &str, created: &str) -> StixObject {
+    let id = new_id(TYPE_COURSE_OF_ACTION);
+    let pair = ts_pair(created, "");
+    let (c, m) = pair;
+    begin_object(TYPE_COURSE_OF_ACTION, id.as_str(), c.as_str(), m.as_str());
+    field_string("name", name);
+    return finish_object(TYPE_COURSE_OF_ACTION, id.as_str(), c.as_str(), m.as_str());
+}
+
+pub fn location(name: &str, country: &str, created: &str) -> StixObject {
+    let id = new_id(TYPE_LOCATION);
+    let pair = ts_pair(created, "");
+    let (c, m) = pair;
+    begin_object(TYPE_LOCATION, id.as_str(), c.as_str(), m.as_str());
+    field_string("name", name);
+    if len(country) > 0 {
+        field_string("country", country);
+    }
+    return finish_object(TYPE_LOCATION, id.as_str(), c.as_str(), m.as_str());
+}
+
+pub fn note(content: &str, object_refs: &Vec<string>, created: &str) -> StixObject {
+    let id = new_id(TYPE_NOTE);
+    let pair = ts_pair(created, "");
+    let (c, m) = pair;
+    begin_object(TYPE_NOTE, id.as_str(), c.as_str(), m.as_str());
+    field_string("content", content);
+    encode_string_array("object_refs", object_refs);
+    return finish_object(TYPE_NOTE, id.as_str(), c.as_str(), m.as_str());
+}
+
+pub fn grouping(name: &str, context: &str, object_refs: &Vec<string>, created: &str) -> StixObject {
+    let id = new_id(TYPE_GROUPING);
+    let pair = ts_pair(created, "");
+    let (c, m) = pair;
+    begin_object(TYPE_GROUPING, id.as_str(), c.as_str(), m.as_str());
+    field_string("name", name);
+    field_string("context", context);
+    encode_string_array("object_refs", object_refs);
+    return finish_object(TYPE_GROUPING, id.as_str(), c.as_str(), m.as_str());
+}
+
+pub fn malware_analysis(product: &str, result: &str, created: &str) -> StixObject {
+    let id = new_id(TYPE_MALWARE_ANALYSIS);
+    let pair = ts_pair(created, "");
+    let (c, m) = pair;
+    begin_object(TYPE_MALWARE_ANALYSIS, id.as_str(), c.as_str(), m.as_str());
+    field_string("product", product);
+    field_string("result", result);
+    return finish_object(TYPE_MALWARE_ANALYSIS, id.as_str(), c.as_str(), m.as_str());
+}
+
+pub fn opinion(opinion: &str, object_refs: &Vec<string>, created: &str) -> StixObject {
+    let id = new_id(TYPE_OPINION);
+    let pair = ts_pair(created, "");
+    let (c, m) = pair;
+    begin_object(TYPE_OPINION, id.as_str(), c.as_str(), m.as_str());
+    field_string("opinion", opinion);
+    encode_string_array("object_refs", object_refs);
+    return finish_object(TYPE_OPINION, id.as_str(), c.as_str(), m.as_str());
+}
+
+pub fn attack_pattern_with_phases(
+    name: &str,
+    phases: &Vec<KillChainPhase>,
+    created: &str
+) -> StixObject {
+    let id = new_id(TYPE_ATTACK_PATTERN);
+    let pair = ts_pair(created, "");
+    let (c, m) = pair;
+    begin_object(TYPE_ATTACK_PATTERN, id.as_str(), c.as_str(), m.as_str());
+    field_string("name", name);
+    if phases.size() > 0usize {
+        encode_kill_chain_phases(phases);
+    }
+    return finish_object(TYPE_ATTACK_PATTERN, id.as_str(), c.as_str(), m.as_str());
+}

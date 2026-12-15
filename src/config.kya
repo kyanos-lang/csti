@@ -1,0 +1,96 @@
+//! CSTI / TAXII client configuration + env.
+
+mod std;
+
+import error::CstiError;
+import error::err_config;
+import std::config::env::var;
+import std::result::Result;
+import std::str::ascii_lower;
+import std::str::trim;
+import taxii_auth::AuthConfig;
+import taxii_auth::auth_basic;
+import taxii_auth::auth_bearer;
+import taxii_auth::auth_none;
+
+pub struct CstiConfig {
+    pub taxii_url: string,
+    pub api_root: string,
+    pub collection: string,
+    pub auth: AuthConfig,
+    pub tls_insecure: bool,
+    pub listen: string,
+    pub timeout_ms: i32,
+}
+
+pub fn config_default() -> CstiConfig {
+    return CstiConfig {
+        taxii_url: "https://127.0.0.1:8443/taxii2/",
+        api_root: "https://127.0.0.1:8443/api1/",
+        collection: "",
+        auth: auth_none(),
+        tls_insecure: false,
+        listen: "",
+        timeout_ms: 30000,
+    };
+}
+
+fn env_trim(name: &str) -> string {
+    match var(name) {
+        None => {
+            return "";
+        }
+        Some(v) => {
+            return trim(v.as_str());
+        }
+    };
+}
+
+pub fn config_from_env() -> CstiConfig {
+    let mut c = config_default();
+    let url = env_trim("CSTI_TAXII_URL");
+    if len(url.as_str()) > 0 {
+        c.taxii_url = url;
+    }
+    let root = env_trim("CSTI_API_ROOT");
+    if len(root.as_str()) > 0 {
+        c.api_root = root;
+    }
+    let col = env_trim("CSTI_COLLECTION");
+    if len(col.as_str()) > 0 {
+        c.collection = col;
+    }
+    let bearer = env_trim("CSTI_AUTH_BEARER");
+    let user = env_trim("CSTI_AUTH_USER");
+    let pass = env_trim("CSTI_AUTH_PASS");
+    if len(bearer.as_str()) > 0 {
+        c.auth = auth_bearer(bearer.as_str());
+    } else if len(user.as_str()) > 0 {
+        c.auth = auth_basic(user.as_str(), pass.as_str());
+    }
+    let insc = env_trim("CSTI_TLS_INSECURE");
+    if insc.as_str() == "1" || ascii_lower(insc.as_str()).as_str() == "true" {
+        c.tls_insecure = true;
+    }
+    let listen = env_trim("CSTI_LISTEN");
+    if len(listen.as_str()) > 0 {
+        c.listen = listen;
+    }
+    return c;
+}
+
+pub fn config_validate(c: &CstiConfig) -> Result<(), CstiError> {
+    if len(c.taxii_url.as_str()) == 0 {
+        let bad: Result<(), CstiError> = Result::Err(err_config("empty CSTI_TAXII_URL"));
+        return bad;
+    }
+    let ok: Result<(), CstiError> = Result::Ok(());
+    return ok;
+}
+
+pub fn config_from_env_checked() -> Result<CstiConfig, CstiError> {
+    let c = config_from_env();
+    config_validate(&c)?;
+    let ok: Result<CstiConfig, CstiError> = Result::Ok(c);
+    return ok;
+}

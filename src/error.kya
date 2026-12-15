@@ -1,0 +1,138 @@
+//! Typed CSTI / STIX / TAXII errors.
+
+mod std;
+
+import std::convert::from::From;
+import std::convert::i32_to_string;
+import std::error::Error;
+import std::error::ErrorKind;
+import std::error::SimpleError;
+import std::error::error_new;
+import std::fmt::Buf;
+import std::fmt::Display;
+import std::fmt::write_string;
+import std::str::clone;
+
+pub const ERR_PARSE: i32 = 1;
+pub const ERR_IO: i32 = 2;
+pub const ERR_CONFIG: i32 = 3;
+pub const ERR_ARG: i32 = 4;
+pub const ERR_AUTH: i32 = 5;
+pub const ERR_HTTP: i32 = 6;
+pub const ERR_NOT_FOUND: i32 = 7;
+
+pub struct CstiError {
+    pub code: i32,
+    pub message: string,
+    pub http_status: i32,
+    pub taxii_code: string,
+}
+
+pub fn csti_error(code: i32, message: &str) -> CstiError {
+    return CstiError {
+        code: code,
+        message: clone(message),
+        http_status: 0,
+        taxii_code: "",
+    };
+}
+
+pub fn csti_error_http(code: i32, message: &str, http_status: i32, taxii_code: &str) -> CstiError {
+    return CstiError {
+        code: code,
+        message: clone(message),
+        http_status: http_status,
+        taxii_code: clone(taxii_code),
+    };
+}
+
+pub fn err_parse(message: &str) -> CstiError {
+    return csti_error(ERR_PARSE, message);
+}
+
+pub fn err_io(message: &str) -> CstiError {
+    return csti_error(ERR_IO, message);
+}
+
+pub fn err_config(message: &str) -> CstiError {
+    return csti_error(ERR_CONFIG, message);
+}
+
+pub fn err_arg(message: &str) -> CstiError {
+    return csti_error(ERR_ARG, message);
+}
+
+pub fn err_auth(message: &str) -> CstiError {
+    return csti_error_http(ERR_AUTH, message, 401, "authentication-required");
+}
+
+pub fn err_http(message: &str, http_status: i32) -> CstiError {
+    return csti_error_http(ERR_HTTP, message, http_status, "");
+}
+
+pub fn err_not_found(message: &str) -> CstiError {
+    return csti_error_http(ERR_NOT_FOUND, message, 404, "not-found");
+}
+
+pub fn describe(e: &CstiError) -> string {
+    let mut out = clone("csti:");
+    if e.code == ERR_PARSE {
+        out = out + "parse";
+    } else if e.code == ERR_IO {
+        out = out + "io";
+    } else if e.code == ERR_CONFIG {
+        out = out + "config";
+    } else if e.code == ERR_ARG {
+        out = out + "arg";
+    } else if e.code == ERR_AUTH {
+        out = out + "auth";
+    } else if e.code == ERR_HTTP {
+        out = out + "http";
+    } else if e.code == ERR_NOT_FOUND {
+        out = out + "not_found";
+    } else {
+        out = out + "code" + i32_to_string(e.code);
+    }
+    if e.http_status != 0 {
+        out = out + ":status=" + i32_to_string(e.http_status);
+    }
+    if len(e.taxii_code.as_str()) > 0 {
+        out = out + ":taxii=" + clone(e.taxii_code.as_str());
+    }
+    if len(e.message.as_str()) > 0 {
+        out = out + ":" + clone(e.message.as_str());
+    }
+    return out;
+}
+
+impl Error for CstiError {
+    fn kind(&self) -> ErrorKind {
+        if self.code == ERR_IO || self.code == ERR_HTTP {
+            return ErrorKind::Io();
+        }
+        if self.code == ERR_CONFIG || self.code == ERR_ARG || self.code == ERR_AUTH {
+            return ErrorKind::Invalid();
+        }
+        return ErrorKind::Parse();
+    }
+
+    fn code(&self) -> i32 {
+        return self.code;
+    }
+
+    fn message(&self) -> string {
+        return describe(self);
+    }
+}
+
+impl Display for CstiError {
+    fn fmt(&self, buf: &mut Buf) {
+        write_string(buf, describe(self));
+    }
+}
+
+impl From<CstiError> for SimpleError {
+    fn from(e: CstiError) -> SimpleError {
+        return error_new(e.kind(), e.code(), e.message());
+    }
+}

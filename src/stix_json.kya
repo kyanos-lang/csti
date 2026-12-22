@@ -9,10 +9,8 @@ import id::new_id;
 import object::StixObject;
 import object::parse_object;
 import object::stix_object_from_parts;
-import std::json::encode_begin;
-import std::json::encode_finish;
-import std::json::field_json;
-import std::json::field_string;
+import std::json::native::JsonEncoder;
+import std::json::native::encoder;
 import std::result::Result;
 import std::str::clone;
 import std::str::slice;
@@ -30,17 +28,18 @@ pub fn resolve_ts(ts: &str) -> string {
 }
 
 /// Begin a STIX object encode with required common fields.
-pub fn begin_object(object_type: &str, id: &str, created: &str, modified: &str) {
-    encode_begin();
-    field_string("type", object_type);
-    field_string("spec_version", SPEC_VERSION_21);
-    field_string("id", id);
-    field_string("created", created);
-    field_string("modified", modified);
+pub fn begin_object(object_type: &str, id: &str, created: &str, modified: &str) -> JsonEncoder {
+    let mut enc = encoder();
+    enc.field_string("type", object_type);
+    enc.field_string("spec_version", SPEC_VERSION_21);
+    enc.field_string("id", id);
+    enc.field_string("created", created);
+    enc.field_string("modified", modified);
+    return enc;
 }
 
-pub fn finish_object(object_type: &str, id: &str, created: &str, modified: &str) -> StixObject {
-    let raw = encode_finish();
+pub fn finish_object(enc: &mut JsonEncoder, object_type: &str, id: &str, created: &str, modified: &str) -> StixObject {
+    let raw = enc.finish();
     return stix_object_from_parts(object_type, id, created, modified, raw.as_str());
 }
 
@@ -62,7 +61,7 @@ fn json_escape_simple(s: &str) -> string {
     return out;
 }
 
-pub fn encode_string_array(key: &str, values: &Vec<string>) {
+pub fn encode_string_array(enc: &mut JsonEncoder, key: &str, values: &Vec<string>) {
     let mut arr = clone("[");
     let n = values.size();
     let mut i: usize = 0;
@@ -75,10 +74,10 @@ pub fn encode_string_array(key: &str, values: &Vec<string>) {
         i = i + 1;
     }
     arr = arr + "]";
-    field_json(key, arr.as_str());
+    enc.field_json(key, arr.as_str());
 }
 
-pub fn encode_kill_chain_phases(phases: &Vec<KillChainPhase>) {
+pub fn encode_kill_chain_phases(enc: &mut JsonEncoder, phases: &Vec<KillChainPhase>) {
     let mut arr = clone("[");
     let n = phases.size();
     let mut i: usize = 0;
@@ -95,7 +94,7 @@ pub fn encode_kill_chain_phases(phases: &Vec<KillChainPhase>) {
         i = i + 1;
     }
     arr = arr + "]";
-    field_json("kill_chain_phases", arr.as_str());
+    enc.field_json("kill_chain_phases", arr.as_str());
 }
 
 pub fn parse_stix(text: &str) -> Result<StixObject, CstiError> {

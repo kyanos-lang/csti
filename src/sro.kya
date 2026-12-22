@@ -4,7 +4,6 @@ mod std;
 
 import id::new_id;
 import object::StixObject;
-import std::json::field_string;
 import std::str::clone;
 import std::vec::Vec;
 import stix_json::begin_object;
@@ -28,11 +27,11 @@ pub fn relationship(
     let id = new_id(TYPE_RELATIONSHIP);
     let pair = ts_pair(created);
     let (c, m) = pair;
-    begin_object(TYPE_RELATIONSHIP, id.as_str(), c.as_str(), m.as_str());
-    field_string("relationship_type", relationship_type);
-    field_string("source_ref", source_ref);
-    field_string("target_ref", target_ref);
-    return finish_object(TYPE_RELATIONSHIP, id.as_str(), c.as_str(), m.as_str());
+    let mut enc = begin_object(TYPE_RELATIONSHIP, id.as_str(), c.as_str(), m.as_str());
+    enc.field_string("relationship_type", relationship_type);
+    enc.field_string("source_ref", source_ref);
+    enc.field_string("target_ref", target_ref);
+    return finish_object(&mut enc, TYPE_RELATIONSHIP, id.as_str(), c.as_str(), m.as_str());
 }
 
 pub fn sighting(
@@ -43,10 +42,10 @@ pub fn sighting(
     let id = new_id(TYPE_SIGHTING);
     let pair = ts_pair(created);
     let (c, m) = pair;
-    begin_object(TYPE_SIGHTING, id.as_str(), c.as_str(), m.as_str());
-    field_string("sighting_of_ref", sighting_of_ref);
+    let mut enc = begin_object(TYPE_SIGHTING, id.as_str(), c.as_str(), m.as_str());
+    enc.field_string("sighting_of_ref", sighting_of_ref);
     if where_sighted_refs.size() > 0usize {
-        encode_string_array("where_sighted_refs", where_sighted_refs);
+        encode_string_array(&mut enc, "where_sighted_refs", where_sighted_refs);
     }
-    return finish_object(TYPE_SIGHTING, id.as_str(), c.as_str(), m.as_str());
+    return finish_object(&mut enc, TYPE_SIGHTING, id.as_str(), c.as_str(), m.as_str());
 }

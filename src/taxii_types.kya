@@ -4,14 +4,9 @@ mod std;
 
 import error::CstiError;
 import error::err_parse;
-import std::json::JsonValue;
-import std::json::encode_begin;
-import std::json::encode_finish;
-import std::json::field_bool;
-import std::json::field_i32;
-import std::json::field_json;
-import std::json::field_string;
-import std::json::parse as json_parse;
+import std::json::native::JsonDoc;
+import std::json::native::encoder;
+import std::json::native::parse as json_parse;
 import std::result::Result;
 import std::str::clone;
 import std::vec::Vec;
@@ -58,7 +53,7 @@ pub struct Status {
     pub pending_count: i32,
 }
 
-fn parse_string_array(v: &JsonValue, key: &str) -> Vec<string> {
+fn parse_string_array(v: &JsonDoc, key: &str) -> Vec<string> {
     let mut out = with_capacity<string>(2usize);
     if !v.has(key) {
         return out;
@@ -68,11 +63,11 @@ fn parse_string_array(v: &JsonValue, key: &str) -> Vec<string> {
         return out;
     }
     let n = arr.array_count();
-    let mut i: i32 = 0;
-    while (i as usize) < n {
+    let mut i: usize = 0usize;
+    while i < n {
         let el = arr.at(i);
-        out.push(el.string_value());
-        i = i + 1;
+        out.push(el.as_string());
+        i = i + 1usize;
     }
     return out;
 }
@@ -112,19 +107,19 @@ pub fn parse_discovery(text: &str) -> Result<Discovery, CstiError> {
 }
 
 pub fn serialize_discovery(d: &Discovery) -> string {
-    encode_begin();
-    field_string("title", d.title.as_str());
+    let mut enc = encoder();
+    enc.field_string("title", d.title.as_str());
     if len(d.description.as_str()) > 0 {
-        field_string("description", d.description.as_str());
+        enc.field_string("description", d.description.as_str());
     }
     if len(d.contact.as_str()) > 0 {
-        field_string("contact", d.contact.as_str());
+        enc.field_string("contact", d.contact.as_str());
     }
     if len(d.default_url.as_str()) > 0 {
-        field_string("default", d.default_url.as_str());
+        enc.field_string("default", d.default_url.as_str());
     }
-    field_json("api_roots", encode_string_array_json(&d.api_roots).as_str());
-    return encode_finish();
+    enc.field_json("api_roots", encode_string_array_json(&d.api_roots).as_str());
+    return enc.finish();
 }
 
 pub fn parse_api_root(text: &str) -> Result<ApiRoot, CstiError> {
@@ -146,14 +141,14 @@ pub fn parse_api_root(text: &str) -> Result<ApiRoot, CstiError> {
 }
 
 pub fn serialize_api_root(a: &ApiRoot) -> string {
-    encode_begin();
-    field_string("title", a.title.as_str());
+    let mut enc = encoder();
+    enc.field_string("title", a.title.as_str());
     if len(a.description.as_str()) > 0 {
-        field_string("description", a.description.as_str());
+        enc.field_string("description", a.description.as_str());
     }
-    field_json("versions", encode_string_array_json(&a.versions).as_str());
-    field_i32("max_content_length", a.max_content_length);
-    return encode_finish();
+    enc.field_json("versions", encode_string_array_json(&a.versions).as_str());
+    enc.field_i32("max_content_length", a.max_content_length);
+    return enc.finish();
 }
 
 pub fn parse_collection(text: &str) -> Result<Collection, CstiError> {
@@ -177,20 +172,20 @@ pub fn parse_collection(text: &str) -> Result<Collection, CstiError> {
 }
 
 pub fn serialize_collection(c: &Collection) -> string {
-    encode_begin();
-    field_string("id", c.id.as_str());
-    field_string("title", c.title.as_str());
+    let mut enc = encoder();
+    enc.field_string("id", c.id.as_str());
+    enc.field_string("title", c.title.as_str());
     if len(c.description.as_str()) > 0 {
-        field_string("description", c.description.as_str());
+        enc.field_string("description", c.description.as_str());
     }
-    field_bool("can_read", c.can_read);
-    field_bool("can_write", c.can_write);
-    field_json("media_types", encode_string_array_json(&c.media_types).as_str());
-    return encode_finish();
+    enc.field_bool("can_read", c.can_read);
+    enc.field_bool("can_write", c.can_write);
+    enc.field_json("media_types", encode_string_array_json(&c.media_types).as_str());
+    return enc.finish();
 }
 
 pub fn serialize_collections(list: &Vec<Collection>) -> string {
-    encode_begin();
+    let mut enc = encoder();
     let mut arr = clone("[");
     let n = list.size();
     let mut i: usize = 0;
@@ -202,8 +197,8 @@ pub fn serialize_collections(list: &Vec<Collection>) -> string {
         i = i + 1;
     }
     arr = arr + "]";
-    field_json("collections", arr.as_str());
-    return encode_finish();
+    enc.field_json("collections", arr.as_str());
+    return enc.finish();
 }
 
 pub fn parse_collections(text: &str) -> Result<Vec<Collection>, CstiError> {
@@ -221,8 +216,8 @@ pub fn parse_collections(text: &str) -> Result<Vec<Collection>, CstiError> {
             }
             let arr = v.get("collections");
             let n = arr.array_count();
-            let mut i: i32 = 0;
-            while (i as usize) < n {
+            let mut i: usize = 0usize;
+            while i < n {
                 let el = arr.at(i);
                 let raw = el.stringify();
                 match parse_collection(raw.as_str()) {
@@ -234,7 +229,7 @@ pub fn parse_collections(text: &str) -> Result<Vec<Collection>, CstiError> {
                         out.push(c);
                     }
                 };
-                i = i + 1;
+                i = i + 1usize;
             }
             let ok: Result<Vec<Collection>, CstiError> = Result::Ok(out);
             return ok;
@@ -243,7 +238,7 @@ pub fn parse_collections(text: &str) -> Result<Vec<Collection>, CstiError> {
 }
 
 pub fn serialize_manifest(records: &Vec<ManifestRecord>) -> string {
-    encode_begin();
+    let mut enc = encoder();
     let mut arr = clone("[");
     let n = records.size();
     let mut i: usize = 0;
@@ -258,20 +253,20 @@ pub fn serialize_manifest(records: &Vec<ManifestRecord>) -> string {
         i = i + 1;
     }
     arr = arr + "]";
-    field_json("objects", arr.as_str());
-    return encode_finish();
+    enc.field_json("objects", arr.as_str());
+    return enc.finish();
 }
 
 pub fn serialize_status(s: &Status) -> string {
-    encode_begin();
-    field_string("id", s.id.as_str());
-    field_string("status", s.status.as_str());
-    field_string("request_timestamp", s.request_timestamp.as_str());
-    field_i32("total_count", s.total_count);
-    field_i32("success_count", s.success_count);
-    field_i32("failure_count", s.failure_count);
-    field_i32("pending_count", s.pending_count);
-    return encode_finish();
+    let mut enc = encoder();
+    enc.field_string("id", s.id.as_str());
+    enc.field_string("status", s.status.as_str());
+    enc.field_string("request_timestamp", s.request_timestamp.as_str());
+    enc.field_i32("total_count", s.total_count);
+    enc.field_i32("success_count", s.success_count);
+    enc.field_i32("failure_count", s.failure_count);
+    enc.field_i32("pending_count", s.pending_count);
+    return enc.finish();
 }
 
 pub fn parse_status(text: &str) -> Result<Status, CstiError> {
@@ -296,9 +291,9 @@ pub fn parse_status(text: &str) -> Result<Status, CstiError> {
 }
 
 pub fn taxii_error_body(title: &str, description: &str, error_code: &str) -> string {
-    encode_begin();
-    field_string("title", title);
-    field_string("description", description);
-    field_string("error_code", error_code);
-    return encode_finish();
+    let mut enc = encoder();
+    enc.field_string("title", title);
+    enc.field_string("description", description);
+    enc.field_string("error_code", error_code);
+    return enc.finish();
 }

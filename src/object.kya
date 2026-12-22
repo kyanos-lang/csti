@@ -5,9 +5,8 @@ mod std;
 import error::CstiError;
 import error::err_parse;
 import id::id_valid;
-import std::json::JsonValue;
-import std::json::parse as json_parse;
-import std::json::stringify as json_stringify;
+import std::json::native::JsonView;
+import std::json::native::parse as json_parse;
 import std::result::Result;
 import std::str::clone;
 import types::SPEC_VERSION_21;
@@ -47,12 +46,13 @@ pub fn parse_object(text: &str) -> Result<StixObject, CstiError> {
             return bad;
         }
         Ok(v) => {
-            return parse_object_value(&v);
+            let rv = v.root();
+            return parse_object_value(&rv);
         }
     };
 }
 
-pub fn parse_object_value(v: &JsonValue) -> Result<StixObject, CstiError> {
+pub fn parse_object_value(v: &JsonView) -> Result<StixObject, CstiError> {
     if !v.is_object() {
         let bad: Result<StixObject, CstiError> = Result::Err(err_parse("STIX object must be JSON object"));
         return bad;
@@ -84,7 +84,7 @@ pub fn parse_object_value(v: &JsonValue) -> Result<StixObject, CstiError> {
     }
     let created = v.get_string("created");
     let modified = v.get_string("modified");
-    let raw = json_stringify(v);
+    let raw = v.stringify();
     let ok: Result<StixObject, CstiError> = Result::Ok(StixObject {
         object_type: object_type,
         id: id,

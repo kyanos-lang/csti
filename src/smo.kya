@@ -4,8 +4,6 @@ mod std;
 
 import id::new_id;
 import object::StixObject;
-import std::json::field_json;
-import std::json::field_string;
 import std::str::clone;
 import std::vec::Vec;
 import stix_json::begin_object;
@@ -26,12 +24,12 @@ pub fn marking_tlp(tlp: &str, created: &str) -> StixObject {
     let id = new_id(TYPE_MARKING_DEFINITION);
     let pair = ts_pair(created);
     let (c, m) = pair;
-    begin_object(TYPE_MARKING_DEFINITION, id.as_str(), c.as_str(), m.as_str());
-    field_string("name", (clone("TLP:") + clone(tlp)).as_str());
-    field_string("definition_type", "tlp");
+    let mut enc = begin_object(TYPE_MARKING_DEFINITION, id.as_str(), c.as_str(), m.as_str());
+    enc.field_string("name", (clone("TLP:") + clone(tlp)).as_str());
+    enc.field_string("definition_type", "tlp");
     let def = "{\"tlp\":\"" + clone(tlp) + "\"}";
-    field_json("definition", def.as_str());
-    return finish_object(TYPE_MARKING_DEFINITION, id.as_str(), c.as_str(), m.as_str());
+    enc.field_json("definition", def.as_str());
+    return finish_object(&mut enc, TYPE_MARKING_DEFINITION, id.as_str(), c.as_str(), m.as_str());
 }
 
 pub fn marking_tlp_white() -> StixObject {
@@ -47,12 +45,12 @@ pub fn language_content(
     let id = new_id(TYPE_LANGUAGE_CONTENT);
     let pair = ts_pair(created);
     let (c, m) = pair;
-    begin_object(TYPE_LANGUAGE_CONTENT, id.as_str(), c.as_str(), m.as_str());
-    field_string("object_ref", object_ref);
+    let mut enc = begin_object(TYPE_LANGUAGE_CONTENT, id.as_str(), c.as_str(), m.as_str());
+    enc.field_string("object_ref", object_ref);
     // contents: { "en": { ... } }
     let wrapped = "{\"" + clone(language) + "\":" + clone(contents_json) + "}";
-    field_json("contents", wrapped.as_str());
-    return finish_object(TYPE_LANGUAGE_CONTENT, id.as_str(), c.as_str(), m.as_str());
+    enc.field_json("contents", wrapped.as_str());
+    return finish_object(&mut enc, TYPE_LANGUAGE_CONTENT, id.as_str(), c.as_str(), m.as_str());
 }
 
 pub fn extension_definition(
@@ -65,10 +63,10 @@ pub fn extension_definition(
     let id = new_id(TYPE_EXTENSION_DEFINITION);
     let pair = ts_pair(created);
     let (c, m) = pair;
-    begin_object(TYPE_EXTENSION_DEFINITION, id.as_str(), c.as_str(), m.as_str());
-    field_string("name", name);
-    field_string("schema", schema);
-    field_string("version", version);
-    encode_string_array("extension_types", extension_types);
-    return finish_object(TYPE_EXTENSION_DEFINITION, id.as_str(), c.as_str(), m.as_str());
+    let mut enc = begin_object(TYPE_EXTENSION_DEFINITION, id.as_str(), c.as_str(), m.as_str());
+    enc.field_string("name", name);
+    enc.field_string("schema", schema);
+    enc.field_string("version", version);
+    encode_string_array(&mut enc, "extension_types", extension_types);
+    return finish_object(&mut enc, TYPE_EXTENSION_DEFINITION, id.as_str(), c.as_str(), m.as_str());
 }

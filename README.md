@@ -1,46 +1,55 @@
-# frontmatter
+# csti
 
-**Markdown frontmatter fence** codec for Kyanos: split `---` (YAML)
-/ `+++` (TOML), optionally parse into `metadata::MetaMap`. Pure Kyanos. Not a
-property-bag package — bags live in [`metadata`](../metadata/README.md).
+Enterprise **STIX 2.1 + TAXII 2.1** connector for Kyanos. CyberSecurity Threat
+and Intelligence — pure Kya over `std::json` and `std::net::client`. Codec,
+TAXII HTTPS client, and in-process `dispatch` / `CollectionStore` server
+surface. Does **not** map CTI objects into your application data model.
 
 | | |
 |---|---|
-| Package | **`frontmatter` 0.1.0** |
+| Package | **`csti` 0.1.1** |
 | Requires Kyanos | **1.0.105** |
-| Depends | **`metadata`** |
 | Docs | [docs/index.md](docs/index.md) |
 
 ## Documentation
 
-Field notes: [docs/index.md](docs/index.md) — fence split,
-`parse_document`, and errors.
+Field notes: [docs/index.md](docs/index.md) — STIX codec,
+builders, TAXII client/server, config/auth, and errors.
 
 ## Usage
 
 ```toml
-[dependencies.frontmatter]
-path = "../../../kpkgs/frontmatter"
+[dependencies.csti]
+version = "0.1.1"
+```
+
+```bash
+kyanos pkg add csti@0.1.1
 ```
 
 ```kya
-mod frontmatter;
-import frontmatter::split;
-import frontmatter::parse_document;
+mod csti;
+import csti::indicator_simple;
+import csti::serialize_object;
+import csti::parse_object;
 
-let s = split("---\ntitle: Ada\n---\n# Hi\n")?;
-let doc = parse_document("---\ntitle: Ada\n---\nbody\n")?;
+fn main() {
+    let ind = indicator_simple("[ipv4-addr:value = '1.2.3.4']", "malicious-activity");
+    let wire = serialize_object(&ind);
+    match parse_object(wire.as_str()) {
+        Ok(again) => { /* again.id */ }
+        Err(e) => { /* e.code, e.message */ }
+    };
+}
 ```
 
-Does **not** own product key schemas, replace `std::markdown` render, or
-scraper HTML meta.
-
-## Smoke
+## Verify
 
 ```bash
-export KYANOS_LIB=/path/to/kyanos/lib
-./scripts/build_smoke.sh
-# → frontmatter_smoke_ok
+./scripts/build_smoke.sh       # csti_smoke_ok
+./scripts/check-loopback.sh    # csti_loopback_ok
 ```
+
+Non-goals (v0.1): STIX/TAXII 1.x, pattern DSL evaluator, ATT&CK content pack, MISP/OpenCTI native connectors, OpenC2.
 
 Catalogue: [Packages](https://kyanoslang.org/packages).
